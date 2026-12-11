@@ -2,6 +2,7 @@
 
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 import { cn, initials } from "@/lib/cn";
+import { Icon } from "./Icons";
 
 /* ----------------------------------------------------------- Card */
 
@@ -322,14 +323,26 @@ export function PageHeader({
   title,
   description,
   action,
+  back,
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
+  back?: { label: string; onClick: () => void };
 }) {
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
+        {back && (
+          <button
+            type="button"
+            onClick={back.onClick}
+            className="mb-1.5 inline-flex cursor-pointer items-center gap-1 text-[12.5px] font-medium text-slate-500 transition-colors hover:text-slate-900"
+          >
+            <Icon.ChevronRight width={14} height={14} className="rotate-180" />
+            {back.label}
+          </button>
+        )}
         <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900">
           {title}
         </h1>

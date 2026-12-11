@@ -16,10 +16,12 @@ export function CreateAccountDrawer({
   open,
   onClose,
   currentUser,
+  defaultRole,
 }: {
   open: boolean;
   onClose: () => void;
   currentUser: User;
+  defaultRole?: UserRole;
 }) {
   const dispatch = useAppDispatch();
   const isPartner = currentUser.role === "partner";
@@ -34,7 +36,7 @@ export function CreateAccountDrawer({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("password123");
-  const [role, setRole] = useState<UserRole>(isPartner ? "agent" : "partner");
+  const [role, setRole] = useState<UserRole>(isPartner ? "agent" : defaultRole ?? "partner");
   const [partnerId, setPartnerId] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -48,7 +50,7 @@ export function CreateAccountDrawer({
       setName("");
       setEmail("");
       setPassword("password123");
-      setRole(isPartner ? "agent" : "partner");
+      setRole(isPartner ? "agent" : defaultRole ?? "partner");
       setPartnerId("");
       setError(null);
     }

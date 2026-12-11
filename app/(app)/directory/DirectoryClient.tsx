@@ -12,6 +12,8 @@ import {
 } from "@/store/apiSlice";
 import { CreateAccountDrawer } from "./CreateAccountDrawer";
 import { MoneyDrawer } from "./MoneyDrawer";
+import { EditAccountDrawer } from "./EditAccountDrawer";
+import { Menu, type MenuItem } from "@/components/ui/Menu";
 import { Icon } from "@/components/ui/Icons";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import {
@@ -43,6 +45,8 @@ export function DirectoryClient() {
   const { user, canReadUsers, canCreateUsers, canUpdateUsers } = usePermissions();
   const canManageBalance = useAppSelector((st) => st.auth.permissions.includes("balance:manage"));
   const [moneyTarget, setMoneyTarget] = useState<User | null>(null);
+  const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
+  const [editTarget, setEditTarget] = useState<User | null>(null);
 
   const [roleFilter, setRoleFilter] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "disabled">("all");
@@ -65,7 +69,7 @@ export function DirectoryClient() {
     { skip: !canReadUsers }
   );
   const [updateStatus] = useUpdateUserStatusMutation();
-  const [impersonate, { isLoading: imping }] = useImpersonateMutation();
+  const [impersonate] = useImpersonateMutation();
   const [impId, setImpId] = useState<number | null>(null);
 
   const users = useMemo(() => {
@@ -154,6 +158,35 @@ export function DirectoryClient() {
   };
 
   const activeCount = (data?.users ?? []).filter((u) => u.is_active).length;
+
+  const rowMenu = (u: User): (MenuItem | "divider")[] => {
+    const self = u.id === user.id;
+    const items: (MenuItem | "divider")[] = [
+      { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${u.id}`) },
+    ];
+    if (canManageBalance) {
+      items.push(
+        { label: "Add money", icon: <Icon.Plus width={15} height={15} />, onClick: () => { setMoneyDir("add"); setMoneyTarget(u); } },
+        { label: "Withdraw", icon: <Icon.ArrowDown width={15} height={15} />, onClick: () => { setMoneyDir("withdraw"); setMoneyTarget(u); } },
+      );
+    }
+    if (canUpdateUsers) {
+      items.push({ label: "Edit profile", icon: <Icon.Edit width={15} height={15} />, onClick: () => setEditTarget(u) });
+    }
+    if (isAdmin && !self && u.is_active) {
+      items.push({ label: "Login as", icon: <Icon.Logout width={15} height={15} />, onClick: () => loginAs(u.id, u.name), disabled: impId === u.id });
+    }
+    if (canUpdateUsers && !self) {
+      items.push("divider", {
+        label: u.is_active ? "Block account" : "Unblock account",
+        icon: <Icon.Power width={15} height={15} />,
+        tone: u.is_active ? "danger" : "default",
+        onClick: () => toggleStatus(u.id, u.name, !u.is_active),
+        disabled: pendingId === u.id,
+      });
+    }
+    return items;
+  };
 
   return (
     <>
@@ -312,7 +345,7 @@ export function DirectoryClient() {
                           <Avatar name={u.name} size="sm" color={s.avatar} />
                           <div className="min-w-0">
                             <p className="flex items-center gap-1.5 text-[13.5px] font-medium text-slate-900">
-                              <span className="truncate">{u.name}</span>
+                              <button onClick={() => router.push(`/directory/${u.id}`)} className="cursor-pointer truncate hover:text-brand-700">{u.name}</button>
                               {self && (
                                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-500">
                                   You
@@ -368,40 +401,7 @@ export function DirectoryClient() {
                       </td>
 
                       <td className="px-5 py-3">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {canManageBalance && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => setMoneyTarget(u)}
-                              icon={<Icon.Card width={13} height={13} />}
-                            >
-                              Money
-                            </Button>
-                          )}
-                          {isAdmin && !self && u.is_active && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              loading={impId === u.id}
-                              disabled={imping}
-                              onClick={() => loginAs(u.id, u.name)}
-                              icon={<Icon.Logout width={13} height={13} />}
-                            >
-                              Login as
-                            </Button>
-                          )}
-                          {canUpdateUsers && !self && (
-                            <Button
-                              size="sm"
-                              variant={u.is_active ? "danger" : "secondary"}
-                              loading={pendingId === u.id}
-                              onClick={() => toggleStatus(u.id, u.name, !u.is_active)}
-                            >
-                              {u.is_active ? "Disable" : "Enable"}
-                            </Button>
-                          )}
-                        </div>
+                        <div className="flex justify-end"><Menu items={rowMenu(u)} /></div>
                       </td>
                     </tr>
                   );
@@ -427,6 +427,16 @@ export function DirectoryClient() {
           open={moneyTarget !== null}
           onClose={() => setMoneyTarget(null)}
           account={moneyTarget}
+          initialDirection={moneyDir}
+        />
+      )}
+
+      {canUpdateUsers && (
+        <EditAccountDrawer
+          open={editTarget !== null}
+          onClose={() => setEditTarget(null)}
+          account={editTarget}
+          currentUser={user}
         />
       )}
     </>

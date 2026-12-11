@@ -12,7 +12,10 @@ import {
   useUpdateUserStatusMutation,
 } from "@/store/apiSlice";
 import { MoneyDrawer } from "../directory/MoneyDrawer";
+import { EditAccountDrawer } from "../directory/EditAccountDrawer";
+import { CreateAccountDrawer } from "../directory/CreateAccountDrawer";
 import { Icon } from "@/components/ui/Icons";
+import { Menu, type MenuItem } from "@/components/ui/Menu";
 import {
   Avatar,
   Button,
@@ -41,10 +44,9 @@ const STATUS_TABS: { value: StatusTab; label: string }[] = [
 export default function MerchantsPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const { user, has } = usePermissions();
+  const { user, has, canCreateUsers, canUpdateUsers } = usePermissions();
   const canReadTxns = has("transactions:read");
   const canManageBalance = useAppSelector((st) => st.auth.permissions.includes("balance:manage"));
-  const canUpdate = has("users:update");
   const isAdmin = user?.role === "admin";
 
   const [query, setQuery] = useState("");
@@ -55,10 +57,13 @@ export default function MerchantsPage() {
   const [impId, setImpId] = useState<number | null>(null);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [moneyTarget, setMoneyTarget] = useState<User | null>(null);
+  const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
+  const [editTarget, setEditTarget] = useState<User | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const { data, isLoading } = useGetUsersQuery({ role: "merchant" });
   const { data: txnData } = useGetTransactionsQuery({ limit: 500 }, { skip: !canReadTxns });
-  const [impersonate, { isLoading: imping }] = useImpersonateMutation();
+  const [impersonate] = useImpersonateMutation();
   const [updateStatus] = useUpdateUserStatusMutation();
 
   const all = useMemo(() => data?.users ?? [], [data]);
@@ -88,14 +93,10 @@ export default function MerchantsPage() {
     });
     list = [...list].sort((a, b) => {
       switch (sortKey) {
-        case "name":
-          return a.name.localeCompare(b.name);
-        case "joined":
-          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-        case "pending":
-          return (stats.pending[b.id] ?? 0) - (stats.pending[a.id] ?? 0);
-        default:
-          return b.balance - a.balance;
+        case "name": return a.name.localeCompare(b.name);
+        case "joined": return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        case "pending": return (stats.pending[b.id] ?? 0) - (stats.pending[a.id] ?? 0);
+        default: return b.balance - a.balance;
       }
     });
     return list;
@@ -110,33 +111,62 @@ export default function MerchantsPage() {
   const pendingTotal = Object.values(stats.pending).reduce((s, n) => s + n, 0);
   const filtersOn = statusTab !== "all" || balanceF !== "all" || pendingOnly || query.trim() !== "";
 
-  const loginAs = async (id: number, name: string) => {
-    setImpId(id);
+  const loginAs = async (m: User) => {
+    setImpId(m.id);
     try {
-      const session = await impersonate(id).unwrap();
+      const session = await impersonate(m.id).unwrap();
       dispatch(startImpersonation(session));
-      dispatch(pushToast({ tone: "info", title: `Signed in as ${name}`, body: "Viewing the console as this merchant." }));
+      dispatch(pushToast({ tone: "info", title: `Signed in as ${m.name}`, body: "Viewing the console as this merchant." }));
       router.push("/overview");
     } catch (err: unknown) {
       const e = err as { data?: { error?: string } };
-      dispatch(pushToast({ tone: "danger", title: "Could not sign in", body: e?.data?.error ?? "The gateway rejected this." }));
+      dispatch(pushToast({ tone: "danger", title: "Could not sign in", body: e?.data?.error ?? "Rejected." }));
     } finally {
       setImpId(null);
     }
   };
 
-  const toggleStatus = async (id: number, name: string, next: boolean) => {
-    setPendingId(id);
+  const toggleStatus = async (m: User) => {
+    const next = !m.is_active;
+    setPendingId(m.id);
     try {
-      await updateStatus({ id, is_active: next }).unwrap();
-      dispatch(pushToast({ tone: next ? "success" : "warning", title: next ? "Merchant enabled" : "Merchant blocked", body: `${name} ${next ? "can sign in again." : "can no longer sign in."}` }));
-      dispatch(notify({ tone: next ? "success" : "warning", title: next ? `${name} enabled` : `${name} blocked`, body: next ? "The account was re-activated." : "The account was deactivated — tokens rejected." }));
+      await updateStatus({ id: m.id, is_active: next }).unwrap();
+      dispatch(pushToast({ tone: next ? "success" : "warning", title: next ? "Merchant enabled" : "Merchant blocked", body: `${m.name} ${next ? "can sign in again." : "can no longer sign in."}` }));
+      dispatch(notify({ tone: next ? "success" : "warning", title: next ? `${m.name} enabled` : `${m.name} blocked` }));
     } catch (err: unknown) {
       const e = err as { data?: { error?: string } };
-      dispatch(pushToast({ tone: "danger", title: "Update failed", body: e?.data?.error ?? "The gateway rejected this change." }));
+      dispatch(pushToast({ tone: "danger", title: "Update failed", body: e?.data?.error ?? "Rejected." }));
     } finally {
       setPendingId(null);
     }
+  };
+
+  const rowMenu = (m: User): (MenuItem | "divider")[] => {
+    const items: (MenuItem | "divider")[] = [
+      { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${m.id}`) },
+    ];
+    if (canManageBalance) {
+      items.push(
+        { label: "Add money", icon: <Icon.Plus width={15} height={15} />, onClick: () => { setMoneyDir("add"); setMoneyTarget(m); } },
+        { label: "Withdraw", icon: <Icon.ArrowDown width={15} height={15} />, onClick: () => { setMoneyDir("withdraw"); setMoneyTarget(m); } },
+      );
+    }
+    if (canUpdateUsers) {
+      items.push({ label: "Edit profile", icon: <Icon.Edit width={15} height={15} />, onClick: () => setEditTarget(m) });
+    }
+    if (isAdmin && m.is_active) {
+      items.push({ label: "Login as", icon: <Icon.Logout width={15} height={15} />, onClick: () => loginAs(m), disabled: impId === m.id });
+    }
+    if (canUpdateUsers) {
+      items.push("divider", {
+        label: m.is_active ? "Block account" : "Unblock account",
+        icon: <Icon.Power width={15} height={15} />,
+        tone: m.is_active ? "danger" : "default",
+        onClick: () => toggleStatus(m),
+        disabled: pendingId === m.id,
+      });
+    }
+    return items;
   };
 
   if (!user) return null;
@@ -146,15 +176,19 @@ export default function MerchantsPage() {
       <PageHeader
         title="Merchants"
         description="Merchant accounts on the gateway — balances they hold, funds reserved and pending activity."
+        action={
+          canCreateUsers ? (
+            <Button variant="primary" icon={<Icon.Plus width={16} height={16} />} onClick={() => setCreateOpen(true)}>
+              Create merchant
+            </Button>
+          ) : undefined
+        }
       />
 
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {isLoading ? (
           Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-5">
-              <Skeleton className="h-3.5 w-24" />
-              <Skeleton className="mt-3 h-7 w-16" />
-            </Card>
+            <Card key={i} className="p-5"><Skeleton className="h-3.5 w-24" /><Skeleton className="mt-3 h-7 w-16" /></Card>
           ))
         ) : (
           <>
@@ -167,31 +201,20 @@ export default function MerchantsPage() {
       </div>
 
       <Card>
-        {/* Filters toolbar */}
         <div className="flex flex-col gap-3 border-b border-line-soft p-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sunken p-1">
             {STATUS_TABS.map((t) => (
-              <button
-                key={t.value}
-                onClick={() => setStatusTab(t.value)}
-                className={cn(
-                  "cursor-pointer rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-all duration-150",
-                  statusTab === t.value ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"
-                )}
-              >
+              <button key={t.value} onClick={() => setStatusTab(t.value)}
+                className={cn("cursor-pointer rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-all duration-150",
+                  statusTab === t.value ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800")}>
                 {t.label}
               </button>
             ))}
           </div>
-
           <div className="flex flex-1 flex-wrap items-center gap-2 lg:justify-end">
-            <button
-              onClick={() => setPendingOnly((v) => !v)}
-              className={cn(
-                "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-all",
-                pendingOnly ? "border-amber-300 bg-amber-50 text-amber-700 shadow-ring" : "border-line bg-white text-slate-600 hover:bg-slate-50"
-              )}
-            >
+            <button onClick={() => setPendingOnly((v) => !v)}
+              className={cn("inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-all",
+                pendingOnly ? "border-amber-300 bg-amber-50 text-amber-700 shadow-ring" : "border-line bg-white text-slate-600 hover:bg-slate-50")}>
               <Icon.Receipt width={13} height={13} />
               Pending only
             </button>
@@ -209,29 +232,24 @@ export default function MerchantsPage() {
             </Select>
             <div className="relative flex-1 lg:w-[220px] lg:flex-none">
               <Icon.Search width={16} height={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search merchants…"
-                aria-label="Search merchants"
-                className="h-9.5 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
-              />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search merchants…" aria-label="Search merchants"
+                className="h-9.5 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none" />
             </div>
           </div>
         </div>
 
         {isLoading ? (
-          <div className="space-y-3 p-5">
-            {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
-          </div>
+          <div className="space-y-3 p-5">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
         ) : merchants.length === 0 ? (
           <EmptyState
             icon={<Icon.Store width={20} height={20} />}
             title={filtersOn ? "No matching merchants" : "No merchants yet"}
-            body={filtersOn ? "Try different filters or clear the search." : "Create a merchant account from the Directory to see it here."}
+            body={filtersOn ? "Try different filters or clear the search." : "Create a merchant account to see it here."}
             action={
               filtersOn ? (
                 <Button onClick={() => { setQuery(""); setStatusTab("all"); setBalanceF("all"); setPendingOnly(false); }}>Clear filters</Button>
+              ) : canCreateUsers ? (
+                <Button variant="primary" onClick={() => setCreateOpen(true)}>Create merchant</Button>
               ) : undefined
             }
           />
@@ -255,33 +273,23 @@ export default function MerchantsPage() {
                   return (
                     <tr key={m.id} className="transition-colors hover:bg-slate-50/70">
                       <td className="px-5 py-3">
-                        <div className="flex items-center gap-3">
+                        <button onClick={() => router.push(`/directory/${m.id}`)} className="flex cursor-pointer items-center gap-3 text-left">
                           <Avatar name={m.name} size="sm" color={ms.avatar} />
                           <div className="min-w-0">
-                            <p className="flex items-center gap-2 truncate text-[13.5px] font-medium text-slate-900">
+                            <p className="flex items-center gap-2 truncate text-[13.5px] font-medium text-slate-900 hover:text-brand-700">
                               {m.name}
-                              {pendingCount > 0 && (
-                                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700">{pendingCount} pending</span>
-                              )}
+                              {pendingCount > 0 && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700">{pendingCount} pending</span>}
                             </p>
                             <p className="truncate text-[12px] text-slate-500">{m.email} · #{m.id}</p>
                           </div>
-                        </div>
+                        </button>
                       </td>
                       <td className="px-5 py-3 text-right">
-                        <span className={cn("tnum text-[13px] font-semibold", m.balance < 0 ? "text-rose-600" : m.balance > 0 ? "text-slate-900" : "text-slate-400")}>
-                          <Money amount={m.balance} />
-                        </span>
+                        <span className={cn("tnum text-[13px] font-semibold", m.balance < 0 ? "text-rose-600" : m.balance > 0 ? "text-slate-900" : "text-slate-400")}><Money amount={m.balance} /></span>
                         {m.credit_limit > 0 && <p className="text-[11px] text-slate-400">limit <Money amount={m.credit_limit} /></p>}
                       </td>
-                      <td className="px-5 py-3 text-right">
-                        <span className={cn("tnum text-[12.5px]", m.held > 0 ? "text-amber-700" : "text-slate-300")}>
-                          {m.held > 0 ? <Money amount={m.held} /> : "—"}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <span className="tnum text-[12.5px] text-slate-600">{stats.volume[m.id] ? <Money amount={stats.volume[m.id]} /> : "—"}</span>
-                      </td>
+                      <td className="px-5 py-3 text-right"><span className={cn("tnum text-[12.5px]", m.held > 0 ? "text-amber-700" : "text-slate-300")}>{m.held > 0 ? <Money amount={m.held} /> : "—"}</span></td>
+                      <td className="px-5 py-3 text-right"><span className="tnum text-[12.5px] text-slate-600">{stats.volume[m.id] ? <Money amount={stats.volume[m.id]} /> : "—"}</span></td>
                       <td className="px-5 py-3">
                         <span className={cn("inline-flex items-center gap-1.5 text-[12.5px] font-medium", m.is_active ? "text-emerald-700" : "text-rose-600")}>
                           <span className={cn("h-1.5 w-1.5 rounded-full", m.is_active ? "bg-emerald-500" : "bg-rose-500")} />
@@ -290,23 +298,7 @@ export default function MerchantsPage() {
                       </td>
                       <td className="px-5 py-3 text-[12.5px] text-slate-500">{formatDate(m.created_at)}</td>
                       <td className="px-5 py-3">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {canManageBalance && (
-                            <Button size="sm" variant="secondary" icon={<Icon.Card width={13} height={13} />} onClick={() => setMoneyTarget(m)}>
-                              Money
-                            </Button>
-                          )}
-                          {isAdmin && m.is_active && (
-                            <Button size="sm" variant="ghost" loading={impId === m.id} disabled={imping} onClick={() => loginAs(m.id, m.name)} icon={<Icon.Logout width={13} height={13} />}>
-                              Login as
-                            </Button>
-                          )}
-                          {canUpdate && (
-                            <Button size="sm" variant={m.is_active ? "danger" : "secondary"} loading={pendingId === m.id} onClick={() => toggleStatus(m.id, m.name, !m.is_active)}>
-                              {m.is_active ? "Block" : "Unblock"}
-                            </Button>
-                          )}
-                        </div>
+                        <div className="flex justify-end"><Menu items={rowMenu(m)} /></div>
                       </td>
                     </tr>
                   );
@@ -318,9 +310,9 @@ export default function MerchantsPage() {
         <Pagination {...pg} onChange={pg.setPage} unit="merchants" />
       </Card>
 
-      {canManageBalance && (
-        <MoneyDrawer open={moneyTarget !== null} onClose={() => setMoneyTarget(null)} account={moneyTarget} />
-      )}
+      {canManageBalance && <MoneyDrawer open={moneyTarget !== null} onClose={() => setMoneyTarget(null)} account={moneyTarget} initialDirection={moneyDir} />}
+      {canUpdateUsers && <EditAccountDrawer open={editTarget !== null} onClose={() => setEditTarget(null)} account={editTarget} currentUser={user} />}
+      {canCreateUsers && <CreateAccountDrawer open={createOpen} onClose={() => setCreateOpen(false)} currentUser={user} defaultRole="merchant" />}
     </>
   );
 }

@@ -261,6 +261,31 @@ export const Icon = {
       <path d="M21 10V6h-4" />
     </Base>
   ),
+  Dots: (p: P) => (
+    <Base {...p}>
+      <circle cx="12" cy="5" r="1.4" />
+      <circle cx="12" cy="12" r="1.4" />
+      <circle cx="12" cy="19" r="1.4" />
+    </Base>
+  ),
+  Edit: (p: P) => (
+    <Base {...p}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </Base>
+  ),
+  Eye: (p: P) => (
+    <Base {...p}>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+    </Base>
+  ),
+  ArrowDown: (p: P) => (
+    <Base {...p}>
+      <path d="M12 5v14" />
+      <path d="m6 13 6 6 6-6" />
+    </Base>
+  ),
 };
 
 export function Logo({ className }: { className?: string }) {

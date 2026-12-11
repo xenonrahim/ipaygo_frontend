@@ -19,10 +19,12 @@ export function MoneyDrawer({
   open,
   onClose,
   account,
+  initialDirection = "add",
 }: {
   open: boolean;
   onClose: () => void;
   account: User | null;
+  initialDirection?: "add" | "withdraw";
 }) {
   const dispatch = useAppDispatch();
   const [adjust, { isLoading: adjusting }] = useAdjustBalanceMutation();
@@ -32,7 +34,7 @@ export function MoneyDrawer({
     skip: !account || !open,
   });
 
-  const [direction, setDirection] = useState<"add" | "withdraw">("add");
+  const [direction, setDirection] = useState<"add" | "withdraw">(initialDirection);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [limit, setLimitInput] = useState("");
@@ -43,7 +45,7 @@ export function MoneyDrawer({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setDirection("add");
+      setDirection(initialDirection);
       setAmount("");
       setNote("");
       setLimitInput(account ? String(account.credit_limit) : "");

@@ -133,6 +133,21 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Users"],
     }),
+    getUser: builder.query<{ user: User }, number>({
+      query: (id) => `/api/users/${id}`,
+      providesTags: ["Users"],
+    }),
+    updateUser: builder.mutation<
+      { user: User },
+      { id: number; name?: string; role?: UserRole; partner_id?: number | null; is_active?: boolean }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/users/${id}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Users"],
+    }),
     getPartnerAgents: builder.query<{ agents: User[] }, number>({
       query: (partnerId) => `/api/partners/${partnerId}/agents`,
       providesTags: ["Users"],
@@ -241,6 +256,8 @@ export const {
   useGetUsersQuery,
   useCreateUserMutation,
   useUpdateUserStatusMutation,
+  useGetUserQuery,
+  useUpdateUserMutation,
   useGetPartnerAgentsQuery,
   useAdjustBalanceMutation,
   useSetCreditLimitMutation,
