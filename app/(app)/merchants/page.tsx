@@ -2,14 +2,16 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAppDispatch, usePermissions } from "@/store/hooks";
-import { pushToast } from "@/store/uiSlice";
+import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
+import { notify, pushToast } from "@/store/uiSlice";
 import { startImpersonation } from "@/store/authSlice";
 import {
   useGetTransactionsQuery,
   useGetUsersQuery,
   useImpersonateMutation,
+  useUpdateUserStatusMutation,
 } from "@/store/apiSlice";
+import { MoneyDrawer } from "../directory/MoneyDrawer";
 import { Icon } from "@/components/ui/Icons";
 import {
   Avatar,
@@ -17,31 +19,51 @@ import {
   Card,
   EmptyState,
   PageHeader,
+  Select,
   Skeleton,
   StatCard,
 } from "@/components/ui/primitives";
 import { Money } from "@/components/ui/preview";
 import { cn, formatDate, roleStyle } from "@/lib/cn";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
+import type { User } from "@/store/authSlice";
+
+type StatusTab = "all" | "active" | "disabled";
+type BalanceFilter = "all" | "credit" | "zero" | "overdue";
+type SortKey = "balance" | "name" | "joined" | "pending";
+
+const STATUS_TABS: { value: StatusTab; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "disabled", label: "Disabled" },
+];
 
 export default function MerchantsPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const { user, has } = usePermissions();
   const canReadTxns = has("transactions:read");
+  const canManageBalance = useAppSelector((st) => st.auth.permissions.includes("balance:manage"));
+  const canUpdate = has("users:update");
   const isAdmin = user?.role === "admin";
 
   const [query, setQuery] = useState("");
+  const [statusTab, setStatusTab] = useState<StatusTab>("all");
+  const [balanceF, setBalanceF] = useState<BalanceFilter>("all");
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>("balance");
   const [impId, setImpId] = useState<number | null>(null);
+  const [pendingId, setPendingId] = useState<number | null>(null);
+  const [moneyTarget, setMoneyTarget] = useState<User | null>(null);
 
   const { data, isLoading } = useGetUsersQuery({ role: "merchant" });
   const { data: txnData } = useGetTransactionsQuery({ limit: 500 }, { skip: !canReadTxns });
   const [impersonate, { isLoading: imping }] = useImpersonateMutation();
+  const [updateStatus] = useUpdateUserStatusMutation();
 
   const all = useMemo(() => data?.users ?? [], [data]);
   const txns = useMemo(() => txnData?.transactions ?? [], [txnData]);
 
-  // Per-merchant aggregates from the ledger.
   const stats = useMemo(() => {
     const pending: Record<number, number> = {};
     const volume: Record<number, number> = {};
@@ -54,20 +76,39 @@ export default function MerchantsPage() {
 
   const merchants = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
-      (m) => m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q)
-    );
-  }, [all, query]);
+    let list = all.filter((m) => {
+      if (statusTab === "active" && !m.is_active) return false;
+      if (statusTab === "disabled" && m.is_active) return false;
+      if (balanceF === "credit" && m.balance <= 0) return false;
+      if (balanceF === "zero" && m.balance !== 0) return false;
+      if (balanceF === "overdue" && m.balance >= 0) return false;
+      if (pendingOnly && !(stats.pending[m.id] > 0)) return false;
+      if (q && !m.name.toLowerCase().includes(q) && !m.email.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    list = [...list].sort((a, b) => {
+      switch (sortKey) {
+        case "name":
+          return a.name.localeCompare(b.name);
+        case "joined":
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        case "pending":
+          return (stats.pending[b.id] ?? 0) - (stats.pending[a.id] ?? 0);
+        default:
+          return b.balance - a.balance;
+      }
+    });
+    return list;
+  }, [all, query, statusTab, balanceF, pendingOnly, sortKey, stats]);
 
   const pg = usePagination(merchants, 8);
 
   const ms = roleStyle("merchant");
   const active = all.filter((m) => m.is_active).length;
+  const overdue = all.filter((m) => m.balance < 0).length;
   const totalBalance = all.reduce((s, m) => s + m.balance, 0);
-  const totalHeld = all.reduce((s, m) => s + m.held, 0);
-  const totalCredit = all.reduce((s, m) => s + m.credit_limit, 0);
   const pendingTotal = Object.values(stats.pending).reduce((s, n) => s + n, 0);
+  const filtersOn = statusTab !== "all" || balanceF !== "all" || pendingOnly || query.trim() !== "";
 
   const loginAs = async (id: number, name: string) => {
     setImpId(id);
@@ -81,6 +122,20 @@ export default function MerchantsPage() {
       dispatch(pushToast({ tone: "danger", title: "Could not sign in", body: e?.data?.error ?? "The gateway rejected this." }));
     } finally {
       setImpId(null);
+    }
+  };
+
+  const toggleStatus = async (id: number, name: string, next: boolean) => {
+    setPendingId(id);
+    try {
+      await updateStatus({ id, is_active: next }).unwrap();
+      dispatch(pushToast({ tone: next ? "success" : "warning", title: next ? "Merchant enabled" : "Merchant blocked", body: `${name} ${next ? "can sign in again." : "can no longer sign in."}` }));
+      dispatch(notify({ tone: next ? "success" : "warning", title: next ? `${name} enabled` : `${name} blocked`, body: next ? "The account was re-activated." : "The account was deactivated — tokens rejected." }));
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      dispatch(pushToast({ tone: "danger", title: "Update failed", body: e?.data?.error ?? "The gateway rejected this change." }));
+    } finally {
+      setPendingId(null);
     }
   };
 
@@ -103,76 +158,86 @@ export default function MerchantsPage() {
           ))
         ) : (
           <>
-            <StatCard
-              label="Total merchants"
-              value={all.length}
-              icon={<Icon.Store width={18} height={18} />}
-              tone="amber"
-              footnote={`${active} active · ${all.length - active} disabled`}
-            />
-            <StatCard
-              label="Combined balance"
-              value={<Money amount={totalBalance} />}
-              icon={<Icon.Card width={18} height={18} />}
-              tone="emerald"
-              footnote={totalCredit > 0 ? <>credit line <Money amount={totalCredit} /></> : "across all merchants"}
-            />
-            <StatCard
-              label="Reserved (held)"
-              value={<Money amount={totalHeld} />}
-              icon={<Icon.Receipt width={18} height={18} />}
-              tone="brand"
-              footnote="in pending withdrawals"
-            />
-            <StatCard
-              label="Pending requests"
-              value={pendingTotal}
-              icon={<Icon.Trend width={18} height={18} />}
-              tone="violet"
-              footnote="awaiting review"
-            />
+            <StatCard label="Total merchants" value={all.length} icon={<Icon.Store width={18} height={18} />} tone="amber" footnote={`${active} active · ${all.length - active} disabled`} />
+            <StatCard label="Combined balance" value={<Money amount={totalBalance} />} icon={<Icon.Card width={18} height={18} />} tone="emerald" footnote="across all merchants" />
+            <StatCard label="Overdue accounts" value={overdue} icon={<Icon.Alert width={18} height={18} />} tone={overdue > 0 ? "amber" : "brand"} footnote="negative balance" />
+            <StatCard label="Pending requests" value={pendingTotal} icon={<Icon.Receipt width={18} height={18} />} tone="violet" footnote="awaiting review" />
           </>
         )}
       </div>
 
       <Card>
-        <div className="flex flex-col gap-3 border-b border-line-soft p-4 sm:flex-row sm:items-center sm:justify-between">
-          <h3 className="text-[14px] font-semibold text-slate-900">Merchant list</h3>
-          <div className="relative sm:w-[260px]">
-            <Icon.Search
-              width={16}
-              height={16}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-            />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search merchants…"
-              aria-label="Search merchants"
-              className="h-9.5 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
-            />
+        {/* Filters toolbar */}
+        <div className="flex flex-col gap-3 border-b border-line-soft p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sunken p-1">
+            {STATUS_TABS.map((t) => (
+              <button
+                key={t.value}
+                onClick={() => setStatusTab(t.value)}
+                className={cn(
+                  "cursor-pointer rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-all duration-150",
+                  statusTab === t.value ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-1 flex-wrap items-center gap-2 lg:justify-end">
+            <button
+              onClick={() => setPendingOnly((v) => !v)}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-all",
+                pendingOnly ? "border-amber-300 bg-amber-50 text-amber-700 shadow-ring" : "border-line bg-white text-slate-600 hover:bg-slate-50"
+              )}
+            >
+              <Icon.Receipt width={13} height={13} />
+              Pending only
+            </button>
+            <Select value={balanceF} onChange={(e) => setBalanceF(e.target.value as BalanceFilter)} className="w-[150px]">
+              <option value="all">All balances</option>
+              <option value="credit">In credit (+)</option>
+              <option value="zero">Zero balance</option>
+              <option value="overdue">Overdue (−)</option>
+            </Select>
+            <Select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="w-[150px]">
+              <option value="balance">Sort: Balance</option>
+              <option value="pending">Sort: Pending</option>
+              <option value="name">Sort: Name</option>
+              <option value="joined">Sort: Newest</option>
+            </Select>
+            <div className="relative flex-1 lg:w-[220px] lg:flex-none">
+              <Icon.Search width={16} height={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search merchants…"
+                aria-label="Search merchants"
+                className="h-9.5 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
+              />
+            </div>
           </div>
         </div>
 
         {isLoading ? (
           <div className="space-y-3 p-5">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-12 w-full" />
-            ))}
+            {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
           </div>
         ) : merchants.length === 0 ? (
           <EmptyState
             icon={<Icon.Store width={20} height={20} />}
-            title={query ? "No matching merchants" : "No merchants yet"}
-            body={
-              query
-                ? "Try a different search term."
-                : "Create a merchant account from the Directory to see it here."
+            title={filtersOn ? "No matching merchants" : "No merchants yet"}
+            body={filtersOn ? "Try different filters or clear the search." : "Create a merchant account from the Directory to see it here."}
+            action={
+              filtersOn ? (
+                <Button onClick={() => { setQuery(""); setStatusTab("all"); setBalanceF("all"); setPendingOnly(false); }}>Clear filters</Button>
+              ) : undefined
             }
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] border-collapse text-left">
+            <table className="w-full min-w-[920px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
                   <th className="px-5 py-2.5">Merchant</th>
@@ -181,7 +246,7 @@ export default function MerchantsPage() {
                   <th className="px-5 py-2.5 text-right">Volume</th>
                   <th className="px-5 py-2.5">Status</th>
                   <th className="px-5 py-2.5">Joined</th>
-                  {isAdmin && <th className="px-5 py-2.5 text-right">Actions</th>}
+                  <th className="px-5 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
@@ -196,9 +261,7 @@ export default function MerchantsPage() {
                             <p className="flex items-center gap-2 truncate text-[13.5px] font-medium text-slate-900">
                               {m.name}
                               {pendingCount > 0 && (
-                                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700">
-                                  {pendingCount} pending
-                                </span>
+                                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700">{pendingCount} pending</span>
                               )}
                             </p>
                             <p className="truncate text-[12px] text-slate-500">{m.email} · #{m.id}</p>
@@ -209,9 +272,7 @@ export default function MerchantsPage() {
                         <span className={cn("tnum text-[13px] font-semibold", m.balance < 0 ? "text-rose-600" : m.balance > 0 ? "text-slate-900" : "text-slate-400")}>
                           <Money amount={m.balance} />
                         </span>
-                        {m.credit_limit > 0 && (
-                          <p className="text-[11px] text-slate-400">limit <Money amount={m.credit_limit} /></p>
-                        )}
+                        {m.credit_limit > 0 && <p className="text-[11px] text-slate-400">limit <Money amount={m.credit_limit} /></p>}
                       </td>
                       <td className="px-5 py-3 text-right">
                         <span className={cn("tnum text-[12.5px]", m.held > 0 ? "text-amber-700" : "text-slate-300")}>
@@ -219,9 +280,7 @@ export default function MerchantsPage() {
                         </span>
                       </td>
                       <td className="px-5 py-3 text-right">
-                        <span className="tnum text-[12.5px] text-slate-600">
-                          {stats.volume[m.id] ? <Money amount={stats.volume[m.id]} /> : "—"}
-                        </span>
+                        <span className="tnum text-[12.5px] text-slate-600">{stats.volume[m.id] ? <Money amount={stats.volume[m.id]} /> : "—"}</span>
                       </td>
                       <td className="px-5 py-3">
                         <span className={cn("inline-flex items-center gap-1.5 text-[12.5px] font-medium", m.is_active ? "text-emerald-700" : "text-rose-600")}>
@@ -230,24 +289,25 @@ export default function MerchantsPage() {
                         </span>
                       </td>
                       <td className="px-5 py-3 text-[12.5px] text-slate-500">{formatDate(m.created_at)}</td>
-                      {isAdmin && (
-                        <td className="px-5 py-3">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {m.is_active && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                loading={impId === m.id}
-                                disabled={imping}
-                                onClick={() => loginAs(m.id, m.name)}
-                                icon={<Icon.Logout width={13} height={13} />}
-                              >
-                                Login as
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      )}
+                      <td className="px-5 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {canManageBalance && (
+                            <Button size="sm" variant="secondary" icon={<Icon.Card width={13} height={13} />} onClick={() => setMoneyTarget(m)}>
+                              Money
+                            </Button>
+                          )}
+                          {isAdmin && m.is_active && (
+                            <Button size="sm" variant="ghost" loading={impId === m.id} disabled={imping} onClick={() => loginAs(m.id, m.name)} icon={<Icon.Logout width={13} height={13} />}>
+                              Login as
+                            </Button>
+                          )}
+                          {canUpdate && (
+                            <Button size="sm" variant={m.is_active ? "danger" : "secondary"} loading={pendingId === m.id} onClick={() => toggleStatus(m.id, m.name, !m.is_active)}>
+                              {m.is_active ? "Block" : "Unblock"}
+                            </Button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}
@@ -257,6 +317,10 @@ export default function MerchantsPage() {
         )}
         <Pagination {...pg} onChange={pg.setPage} unit="merchants" />
       </Card>
+
+      {canManageBalance && (
+        <MoneyDrawer open={moneyTarget !== null} onClose={() => setMoneyTarget(null)} account={moneyTarget} />
+      )}
     </>
   );
 }
