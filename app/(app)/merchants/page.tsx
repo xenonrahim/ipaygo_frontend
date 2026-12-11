@@ -34,6 +34,20 @@ import type { User } from "@/store/authSlice";
 type StatusTab = "all" | "active" | "disabled";
 type BalanceFilter = "all" | "credit" | "zero" | "overdue";
 type SortKey = "balance" | "name" | "joined" | "pending";
+type ActivityFilter = "" | "pending" | "completed" | "failed" | "reversed";
+
+const ACTIVITY_LABEL: Record<Exclude<ActivityFilter, "">, string> = {
+  pending: "pending",
+  completed: "completed",
+  failed: "rejected",
+  reversed: "reversed",
+};
+const ACTIVITY_BADGE: Record<Exclude<ActivityFilter, "">, string> = {
+  pending: "bg-amber-100 text-amber-700",
+  completed: "bg-emerald-100 text-emerald-700",
+  failed: "bg-rose-100 text-rose-700",
+  reversed: "bg-slate-200 text-slate-600",
+};
 
 const STATUS_TABS: { value: StatusTab; label: string }[] = [
   { value: "all", label: "All" },
@@ -52,7 +66,7 @@ export default function MerchantsPage() {
   const [query, setQuery] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [balanceF, setBalanceF] = useState<BalanceFilter>("all");
-  const [pendingOnly, setPendingOnly] = useState(false);
+  const [activityF, setActivityF] = useState<ActivityFilter>("");
   const [sortKey, setSortKey] = useState<SortKey>("balance");
   const [impId, setImpId] = useState<number | null>(null);
   const [pendingId, setPendingId] = useState<number | null>(null);
@@ -70,14 +84,16 @@ export default function MerchantsPage() {
   const txns = useMemo(() => txnData?.transactions ?? [], [txnData]);
 
   const stats = useMemo(() => {
-    const pending: Record<number, number> = {};
+    const byStatus: Record<number, Record<string, number>> = {};
     const volume: Record<number, number> = {};
     for (const t of txns) {
-      if (t.status === "pending") pending[t.user_id] = (pending[t.user_id] ?? 0) + 1;
+      (byStatus[t.user_id] ??= {})[t.status] = (byStatus[t.user_id]?.[t.status] ?? 0) + 1;
       if (t.status === "completed") volume[t.user_id] = (volume[t.user_id] ?? 0) + t.amount;
     }
-    return { pending, volume };
+    return { byStatus, volume };
   }, [txns]);
+
+  const countOf = (id: number, status: string) => stats.byStatus[id]?.[status] ?? 0;
 
   const merchants = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -87,7 +103,7 @@ export default function MerchantsPage() {
       if (balanceF === "credit" && m.balance <= 0) return false;
       if (balanceF === "zero" && m.balance !== 0) return false;
       if (balanceF === "overdue" && m.balance >= 0) return false;
-      if (pendingOnly && !(stats.pending[m.id] > 0)) return false;
+      if (activityF && (stats.byStatus[m.id]?.[activityF] ?? 0) <= 0) return false;
       if (q && !m.name.toLowerCase().includes(q) && !m.email.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -95,12 +111,12 @@ export default function MerchantsPage() {
       switch (sortKey) {
         case "name": return a.name.localeCompare(b.name);
         case "joined": return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-        case "pending": return (stats.pending[b.id] ?? 0) - (stats.pending[a.id] ?? 0);
+        case "pending": return (stats.byStatus[b.id]?.["pending"] ?? 0) - (stats.byStatus[a.id]?.["pending"] ?? 0);
         default: return b.balance - a.balance;
       }
     });
     return list;
-  }, [all, query, statusTab, balanceF, pendingOnly, sortKey, stats]);
+  }, [all, query, statusTab, balanceF, activityF, sortKey, stats]);
 
   const pg = usePagination(merchants, 8);
 
@@ -108,8 +124,8 @@ export default function MerchantsPage() {
   const active = all.filter((m) => m.is_active).length;
   const overdue = all.filter((m) => m.balance < 0).length;
   const totalBalance = all.reduce((s, m) => s + m.balance, 0);
-  const pendingTotal = Object.values(stats.pending).reduce((s, n) => s + n, 0);
-  const filtersOn = statusTab !== "all" || balanceF !== "all" || pendingOnly || query.trim() !== "";
+  const pendingTotal = all.reduce((sum, m) => sum + countOf(m.id, "pending"), 0);
+  const filtersOn = statusTab !== "all" || balanceF !== "all" || activityF !== "" || query.trim() !== "";
 
   const loginAs = async (m: User) => {
     setImpId(m.id);
@@ -212,12 +228,13 @@ export default function MerchantsPage() {
             ))}
           </div>
           <div className="flex flex-1 flex-wrap items-center gap-2 lg:justify-end">
-            <button onClick={() => setPendingOnly((v) => !v)}
-              className={cn("inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-all",
-                pendingOnly ? "border-amber-300 bg-amber-50 text-amber-700 shadow-ring" : "border-line bg-white text-slate-600 hover:bg-slate-50")}>
-              <Icon.Receipt width={13} height={13} />
-              Pending only
-            </button>
+            <Select value={activityF} onChange={(e) => setActivityF(e.target.value as ActivityFilter)} className="w-[160px]">
+              <option value="">All activity</option>
+              <option value="pending">Has pending</option>
+              <option value="completed">Has completed</option>
+              <option value="failed">Has rejected</option>
+              <option value="reversed">Has reversed</option>
+            </Select>
             <Select value={balanceF} onChange={(e) => setBalanceF(e.target.value as BalanceFilter)} className="w-[150px]">
               <option value="all">All balances</option>
               <option value="credit">In credit (+)</option>
@@ -247,7 +264,7 @@ export default function MerchantsPage() {
             body={filtersOn ? "Try different filters or clear the search." : "Create a merchant account to see it here."}
             action={
               filtersOn ? (
-                <Button onClick={() => { setQuery(""); setStatusTab("all"); setBalanceF("all"); setPendingOnly(false); }}>Clear filters</Button>
+                <Button onClick={() => { setQuery(""); setStatusTab("all"); setBalanceF("all"); setActivityF(""); }}>Clear filters</Button>
               ) : canCreateUsers ? (
                 <Button variant="primary" onClick={() => setCreateOpen(true)}>Create merchant</Button>
               ) : undefined
@@ -269,7 +286,8 @@ export default function MerchantsPage() {
               </thead>
               <tbody className="divide-y divide-line-soft">
                 {pg.slice.map((m) => {
-                  const pendingCount = stats.pending[m.id] ?? 0;
+                  const badgeStatus = (activityF || "pending") as Exclude<ActivityFilter, "">;
+                  const badgeCount = countOf(m.id, badgeStatus);
                   return (
                     <tr key={m.id} className="transition-colors hover:bg-slate-50/70">
                       <td className="px-5 py-3">
@@ -278,7 +296,7 @@ export default function MerchantsPage() {
                           <div className="min-w-0">
                             <p className="flex items-center gap-2 truncate text-[13.5px] font-medium text-slate-900 hover:text-brand-700">
                               {m.name}
-                              {pendingCount > 0 && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700">{pendingCount} pending</span>}
+                              {badgeCount > 0 && <span className={cn("rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold", ACTIVITY_BADGE[badgeStatus])}>{badgeCount} {ACTIVITY_LABEL[badgeStatus]}</span>}
                             </p>
                             <p className="truncate text-[12px] text-slate-500">{m.email} · #{m.id}</p>
                           </div>
