@@ -1,11 +1,11 @@
 export type IconName =
-  | "Grid" | "Users" | "Hierarchy" | "Shield" | "Settings" | "Store"
+  | "Grid" | "Users" | "User" | "Hierarchy" | "Shield" | "Settings" | "Store"
   | "Receipt" | "Chart" | "Card" | "Link" | "Plug" | "Message"
   | "Palette" | "Code" | "Doc";
 
-export type NavSection = "Workspace" | "Payments" | "Operations" | "Administration";
+export type NavSection = "Workspace" | "Administration" | "Preferences";
 
-export interface NavItem {
+export interface NavLeaf {
   href: string;
   label: string;
   icon: IconName;
@@ -17,56 +17,163 @@ export interface NavItem {
   preview?: boolean;
 }
 
+export interface NavGroup {
+  id: string;
+  label: string;
+  icon: IconName;
+  section: NavSection;
+  children: Omit<NavLeaf, "section">[];
+}
+
+export type NavItem = NavLeaf | NavGroup;
+
+export function isNavGroup(item: NavItem): item is NavGroup {
+  return "children" in item;
+}
+
 export const SECTION_ORDER: NavSection[] = [
   "Workspace",
-  "Payments",
-  "Operations",
   "Administration",
+  "Preferences",
 ];
 
 export const NAV: NavItem[] = [
-  // Workspace
+  // Workspace — core daily operations
   { href: "/overview", label: "Dashboard", icon: "Grid", section: "Workspace" },
   {
-    href: "/directory",
-    label: "Directory",
-    icon: "Users",
-    permissions: ["users:read", "agents:read"],
+    href: "/transactions",
+    label: "Transactions",
+    icon: "Receipt",
+    permissions: ["transactions:read"],
+    section: "Workspace",
+  },
+  {
+    href: "/merchants",
+    label: "Merchants",
+    icon: "Store",
+    permissions: ["merchants:read", "users:read"],
+    section: "Workspace",
+  },
+  {
+    href: "/reports",
+    label: "Reports",
+    icon: "Chart",
+    permissions: ["dashboard:view", "users:read"],
     section: "Workspace",
   },
 
-  // Payments
-  { href: "/payments", label: "Payments", icon: "Card", permissions: ["transactions:read"], section: "Payments", preview: true },
-  { href: "/payment-links", label: "Payment Links", icon: "Link", permissions: ["transactions:read"], section: "Payments", preview: true },
-  { href: "/transactions", label: "Transactions", icon: "Receipt", permissions: ["transactions:read"], section: "Payments", preview: true },
-
-  // Operations
-  { href: "/merchants", label: "Merchants", icon: "Store", permissions: ["merchants:read", "users:read"], section: "Operations" },
-  { href: "/customers", label: "Customers", icon: "Users", permissions: ["merchants:read", "users:read"], section: "Operations", preview: true },
-  { href: "/gateways", label: "Gateways", icon: "Plug", permissions: ["merchants:read", "users:read"], section: "Operations", preview: true },
-  { href: "/reports", label: "Reports", icon: "Chart", permissions: ["dashboard:view", "users:read"], section: "Operations" },
-  { href: "/sms-data", label: "SMS Data", icon: "Message", permissions: ["dashboard:view", "users:read"], section: "Operations", preview: true },
-
-  // Administration
+  // Administration — grouped into collapsible dropdown menus
   {
-    href: "/network",
-    label: "Partner Network",
-    icon: "Hierarchy",
-    permissions: ["users:read"],
-    roles: ["admin"],
+    id: "users-access",
+    label: "Users & Access",
+    icon: "Users",
     section: "Administration",
+    children: [
+      {
+        href: "/directory",
+        label: "Directory",
+        icon: "Users",
+        permissions: ["users:read", "agents:read"],
+      },
+      {
+        href: "/network",
+        label: "Partner Network",
+        icon: "Hierarchy",
+        permissions: ["users:read"],
+        roles: ["admin"],
+      },
+      {
+        href: "/roles",
+        label: "Roles & Access",
+        icon: "Shield",
+        permissions: ["roles:read"],
+      },
+    ],
   },
-  { href: "/roles", label: "Roles & Access", icon: "Shield", permissions: ["roles:read"], section: "Administration" },
-  { href: "/brand-settings", label: "Brand Settings", icon: "Palette", roles: ["admin"], section: "Administration", preview: true },
-  { href: "/developers", label: "Developers", icon: "Code", roles: ["admin"], section: "Administration", preview: true },
-  { href: "/system-settings", label: "System Settings", icon: "Settings", roles: ["admin"], section: "Administration", preview: true },
-  { href: "/account", label: "Account", icon: "Settings", section: "Workspace" },
+  {
+    id: "platform-settings",
+    label: "Platform Settings",
+    icon: "Settings",
+    section: "Administration",
+    children: [
+      {
+        href: "/brand-settings",
+        label: "Brand Settings",
+        icon: "Palette",
+        roles: ["admin"],
+        preview: true,
+      },
+      {
+        href: "/developers",
+        label: "Developers",
+        icon: "Code",
+        roles: ["admin"],
+        preview: true,
+      },
+      {
+        href: "/system-settings",
+        label: "System Settings",
+        icon: "Settings",
+        roles: ["admin"],
+        preview: true,
+      },
+    ],
+  },
+
+  // Preferences — personal account & session
+  { href: "/account", label: "Account", icon: "User", section: "Preferences" },
 ];
 
-export function visibleNav(permissions: string[], role?: string) {
-  return NAV.filter((item) => {
-    if (item.roles && (!role || !item.roles.includes(role))) return false;
-    if (!item.permissions?.length) return true;
-    return item.permissions.some((p) => permissions.includes(p));
-  });
+function isAllowed(
+  item: { roles?: string[]; permissions?: string[] },
+  permissions: string[],
+  role?: string
+) {
+  if (item.roles && (!role || !item.roles.includes(role))) return false;
+  if (!item.permissions?.length) return true;
+  return item.permissions.some((p) => permissions.includes(p));
+}
+
+export function visibleNav(permissions: string[], role?: string): NavItem[] {
+  const result: NavItem[] = [];
+
+  for (const item of NAV) {
+    if (isNavGroup(item)) {
+      const visibleChildren = item.children.filter((child) =>
+        isAllowed(child, permissions, role)
+      );
+      if (visibleChildren.length === 0) continue;
+      // Unwrap single-child groups so non-admin roles get a direct link instead of a 1-item dropdown
+      if (visibleChildren.length === 1) {
+        result.push({ ...visibleChildren[0], section: item.section });
+      } else {
+        result.push({ ...item, children: visibleChildren });
+      }
+    } else if (isAllowed(item, permissions, role)) {
+      result.push(item);
+    }
+  }
+
+  return result;
+}
+
+export function isHrefActive(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(href + "/");
+}
+
+export function findNavMatch(pathname: string): {
+  label: string;
+  parentLabel?: string;
+} | null {
+  for (const item of NAV) {
+    if (isNavGroup(item)) {
+      const child = item.children.find((c) => isHrefActive(pathname, c.href));
+      if (child) {
+        return { label: child.label, parentLabel: item.label };
+      }
+    } else if (isHrefActive(pathname, item.href)) {
+      return { label: item.label };
+    }
+  }
+  return null;
 }

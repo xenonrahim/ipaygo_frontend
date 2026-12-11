@@ -3,7 +3,6 @@
 import { useAppSelector } from "@/store/hooks";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { Topbar } from "@/components/shell/Topbar";
-import { LiveEngine } from "@/components/shell/LiveEngine";
 import { ImpersonationBar } from "@/components/shell/ImpersonationBar";
 import { cn } from "@/lib/cn";
 
@@ -12,7 +11,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-canvas">
-      <LiveEngine />
       <Sidebar />
       <div
         className={cn(

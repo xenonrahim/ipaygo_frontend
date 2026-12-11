@@ -1,14 +1,203 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { toggleRail, toggleSidebar } from "@/store/uiSlice";
 import { logout } from "@/store/authSlice";
-import { visibleNav, SECTION_ORDER } from "@/lib/nav";
+import {
+  visibleNav,
+  SECTION_ORDER,
+  isNavGroup,
+  isHrefActive,
+  type NavGroup,
+  type NavLeaf,
+} from "@/lib/nav";
+import { useDismiss } from "@/lib/useDismiss";
 import { Icon, Logo } from "@/components/ui/Icons";
 import { Avatar } from "@/components/ui/primitives";
 import { cn, roleStyle } from "@/lib/cn";
+
+function NavLinkItem({
+  item,
+  active,
+  rail,
+  nested = false,
+  onNavigate,
+}: {
+  item: Omit<NavLeaf, "section">;
+  active: boolean;
+  rail: boolean;
+  nested?: boolean;
+  onNavigate: () => void;
+}) {
+  const Ico = Icon[item.icon];
+  return (
+    <Link
+      href={item.href}
+      onClick={onNavigate}
+      title={rail ? item.label : undefined}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "group relative flex items-center rounded-lg font-medium transition-all duration-150",
+        rail
+          ? "h-10 justify-center"
+          : nested
+            ? "h-8.5 gap-2.5 px-2.5 text-[13px]"
+            : "h-9.5 gap-2.5 px-2.5 text-[13.5px]",
+        active
+          ? "bg-brand-50 text-brand-700"
+          : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+      )}
+    >
+      {active && !nested && (
+        <span className="absolute -left-3 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-600" />
+      )}
+      <Ico
+        width={nested ? 16 : 18}
+        height={nested ? 16 : 18}
+        className={cn(
+          "shrink-0 transition-colors",
+          active ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600"
+        )}
+      />
+      {!rail && (
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="truncate">{item.label}</span>
+          {item.preview && (
+            <span
+              title="Design preview — not wired to live data"
+              className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+            />
+          )}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+function NavDropdownGroup({
+  group,
+  pathname,
+  rail,
+  isOpen,
+  onToggle,
+  onOpenFlyout,
+  flyoutOpen,
+  onNavigate,
+}: {
+  group: NavGroup;
+  pathname: string;
+  rail: boolean;
+  isOpen: boolean;
+  onToggle: () => void;
+  onOpenFlyout: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  flyoutOpen: boolean;
+  onNavigate: () => void;
+}) {
+  const Ico = Icon[group.icon];
+  const hasActiveChild = group.children.some((c) => isHrefActive(pathname, c.href));
+  const hasPreview = group.children.some((c) => c.preview);
+
+  if (rail) {
+    return (
+      <button
+        type="button"
+        onClick={onOpenFlyout}
+        title={group.label}
+        aria-expanded={flyoutOpen}
+        aria-haspopup="menu"
+        className={cn(
+          "group relative flex h-10 w-full cursor-pointer items-center justify-center rounded-lg transition-all duration-150",
+          hasActiveChild || flyoutOpen
+            ? "bg-brand-50 text-brand-700"
+            : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+        )}
+      >
+        {hasActiveChild && (
+          <span className="absolute -left-3 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-600" />
+        )}
+        <Ico
+          width={18}
+          height={18}
+          className={cn(
+            "shrink-0 transition-colors",
+            hasActiveChild || flyoutOpen
+              ? "text-brand-600"
+              : "text-slate-400 group-hover:text-slate-600"
+          )}
+        />
+      </button>
+    );
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        className={cn(
+          "group relative flex h-9.5 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium transition-all duration-150",
+          hasActiveChild
+            ? "bg-slate-50/90 text-slate-900"
+            : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+        )}
+      >
+        {hasActiveChild && !isOpen && (
+          <span className="absolute -left-3 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-600" />
+        )}
+        <Ico
+          width={18}
+          height={18}
+          className={cn(
+            "shrink-0 transition-colors",
+            hasActiveChild ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600"
+          )}
+        />
+        <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
+        {!isOpen && hasPreview && (
+          <span
+            title="Contains design preview pages"
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+          />
+        )}
+        <Icon.ChevronDown
+          width={15}
+          height={15}
+          className={cn(
+            "shrink-0 text-slate-400 transition-transform duration-200",
+            isOpen && "rotate-180 text-slate-600"
+          )}
+        />
+      </button>
+
+      <div
+        className={cn(
+          "grid transition-[grid-template-rows] duration-200 ease-out",
+          isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+        )}
+      >
+        <div className="overflow-hidden">
+          <ul className="ml-[19px] mt-0.5 space-y-0.5 border-l border-nav-line pl-2.5 pb-1">
+            {group.children.map((child) => (
+              <li key={child.href}>
+                <NavLinkItem
+                  item={child}
+                  active={isHrefActive(pathname, child.href)}
+                  rail={false}
+                  nested
+                  onNavigate={onNavigate}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -16,14 +205,36 @@ export function Sidebar() {
   const { user, permissions } = useAppSelector((s) => s.auth);
   const { sidebarOpen, sidebarCollapsed } = useAppSelector((s) => s.ui);
 
-  if (!user) return null;
-
-  const items = visibleNav(permissions, user.role);
+  const items = visibleNav(permissions, user?.role);
   const sections = SECTION_ORDER;
-  const rs = roleStyle(user.role);
   const rail = sidebarCollapsed;
 
-  const close = () => dispatch(toggleSidebar(false));
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [flyout, setFlyout] = useState<{ group: NavGroup; top: number } | null>(null);
+
+  const closeFlyout = () => setFlyout(null);
+  const flyoutRef = useDismiss<HTMLDivElement>(Boolean(flyout), closeFlyout);
+
+  if (!user) return null;
+
+  const rs = roleStyle(user.role);
+  const close = () => {
+    setFlyout(null);
+    dispatch(toggleSidebar(false));
+  };
+
+  const toggleGroup = (id: string, currentlyOpen: boolean) => {
+    setOpenGroups((prev) => ({ ...prev, [id]: !currentlyOpen }));
+  };
+
+  const handleOpenFlyout = (group: NavGroup, e: React.MouseEvent<HTMLButtonElement>) => {
+    if (flyout?.group.id === group.id) {
+      setFlyout(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    setFlyout({ group, top: rect.top });
+  };
 
   return (
     <>
@@ -85,47 +296,34 @@ export function Sidebar() {
                 {rail && <div className="mx-auto mb-2.5 h-px w-7 bg-nav-line" />}
                 <ul className="space-y-0.5">
                   {group.map((item) => {
-                    const active =
-                      pathname === item.href || pathname.startsWith(item.href + "/");
-                    const Ico = Icon[item.icon];
+                    if (isNavGroup(item)) {
+                      const hasActiveChild = item.children.some((c) =>
+                        isHrefActive(pathname, c.href)
+                      );
+                      const isOpen = openGroups[item.id] ?? hasActiveChild;
+                      return (
+                        <li key={item.id}>
+                          <NavDropdownGroup
+                            group={item}
+                            pathname={pathname}
+                            rail={rail}
+                            isOpen={isOpen}
+                            onToggle={() => toggleGroup(item.id, isOpen)}
+                            onOpenFlyout={(e) => handleOpenFlyout(item, e)}
+                            flyoutOpen={flyout?.group.id === item.id}
+                            onNavigate={close}
+                          />
+                        </li>
+                      );
+                    }
                     return (
                       <li key={item.href}>
-                        <Link
-                          href={item.href}
-                          onClick={close}
-                          title={rail ? item.label : undefined}
-                          aria-current={active ? "page" : undefined}
-                          className={cn(
-                            "group relative flex items-center rounded-lg text-[13.5px] font-medium transition-all duration-150",
-                            rail ? "h-10 justify-center" : "h-9.5 gap-2.5 px-2.5",
-                            active
-                              ? "bg-brand-50 text-brand-700"
-                              : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
-                          )}
-                        >
-                          {active && (
-                            <span className="absolute -left-3 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-600" />
-                          )}
-                          <Ico
-                            width={18}
-                            height={18}
-                            className={cn(
-                              "shrink-0 transition-colors",
-                              active ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600"
-                            )}
-                          />
-                          {!rail && (
-                            <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                              <span className="truncate">{item.label}</span>
-                              {item.preview && (
-                                <span
-                                  title="Design preview — not wired to live data"
-                                  className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
-                                />
-                              )}
-                            </span>
-                          )}
-                        </Link>
+                        <NavLinkItem
+                          item={item}
+                          active={isHrefActive(pathname, item.href)}
+                          rail={rail}
+                          onNavigate={close}
+                        />
                       </li>
                     );
                   })}
@@ -143,15 +341,25 @@ export function Sidebar() {
               rail ? "justify-center p-2" : "gap-2.5 p-2.5"
             )}
           >
-            <Avatar name={user.name} size="sm" color={rs.avatar} />
-            {!rail && (
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold text-slate-900">
-                  {user.name}
-                </p>
-                <p className="truncate text-[11.5px] text-slate-500">{rs.label}</p>
-              </div>
-            )}
+            <Link
+              href="/account"
+              onClick={close}
+              title={rail ? `${user.name} · Account` : undefined}
+              className={cn(
+                "flex min-w-0 items-center gap-2.5 rounded-lg transition-opacity hover:opacity-85",
+                !rail && "flex-1"
+              )}
+            >
+              <Avatar name={user.name} size="sm" color={rs.avatar} />
+              {!rail && (
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-semibold text-slate-900">
+                    {user.name}
+                  </p>
+                  <p className="truncate text-[11.5px] text-slate-500">{rs.label}</p>
+                </div>
+              )}
+            </Link>
             {!rail && (
               <button
                 onClick={() => dispatch(logout())}
@@ -166,7 +374,10 @@ export function Sidebar() {
 
           {/* Desktop rail toggle */}
           <button
-            onClick={() => dispatch(toggleRail())}
+            onClick={() => {
+              setFlyout(null);
+              dispatch(toggleRail());
+            }}
             className={cn(
               "mt-2 hidden h-8 w-full cursor-pointer items-center rounded-lg text-[12.5px] font-medium text-slate-400 transition-colors hover:bg-slate-50 hover:text-slate-700 lg:flex",
               rail ? "justify-center" : "gap-2 px-2.5"
@@ -181,6 +392,59 @@ export function Sidebar() {
           </button>
         </div>
       </aside>
+
+      {/* Collapsed rail flyout menu */}
+      {rail && flyout && (
+        <div
+          ref={flyoutRef}
+          role="menu"
+          style={{
+            top: Math.min(flyout.top, typeof window !== "undefined" ? window.innerHeight - 200 : flyout.top),
+            animation: "var(--animate-pop-in)",
+          }}
+          className="fixed left-[80px] z-50 w-56 rounded-xl border border-line bg-white p-1.5 shadow-pop"
+        >
+          <p className="px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+            {flyout.group.label}
+          </p>
+          <ul className="space-y-0.5">
+            {flyout.group.children.map((child) => {
+              const active = isHrefActive(pathname, child.href);
+              const ChildIcon = Icon[child.icon];
+              return (
+                <li key={child.href}>
+                  <Link
+                    href={child.href}
+                    onClick={() => {
+                      closeFlyout();
+                      close();
+                    }}
+                    className={cn(
+                      "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors",
+                      active
+                        ? "bg-brand-50 text-brand-700"
+                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                    )}
+                  >
+                    <ChildIcon
+                      width={16}
+                      height={16}
+                      className={active ? "text-brand-600" : "text-slate-400"}
+                    />
+                    <span className="truncate">{child.label}</span>
+                    {child.preview && (
+                      <span
+                        title="Design preview — not wired to live data"
+                        className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+                      />
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </>
   );
 }

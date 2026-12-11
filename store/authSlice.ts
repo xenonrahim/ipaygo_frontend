@@ -10,6 +10,9 @@ export interface User {
   partner_id?: number | null;
   partner_name?: string | null;
   agent_count: number;
+  balance: number;
+  held: number;
+  credit_limit: number;
   is_active: boolean;
   created_at: string;
   updated_at: string;

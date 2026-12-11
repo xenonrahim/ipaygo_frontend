@@ -1,82 +1,160 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useAppSelector } from "@/store/hooks";
+import { useAppDispatch, usePermissions } from "@/store/hooks";
+import { notify, pushToast } from "@/store/uiSlice";
+import {
+  useApproveTransactionMutation,
+  useGetTransactionsQuery,
+  useRejectTransactionMutation,
+  useReverseTransactionMutation,
+  type BalanceTransaction,
+  type TxnKind,
+  type TxnStatus,
+} from "@/store/apiSlice";
+import { RequestDrawer } from "./RequestDrawer";
 import { Icon } from "@/components/ui/Icons";
 import {
-  Badge,
+  Avatar,
   Button,
   Card,
   EmptyState,
   PageHeader,
   Select,
+  Skeleton,
   StatCard,
 } from "@/components/ui/primitives";
-import { Money, StatusPill, Toolbar } from "@/components/ui/preview";
+import { Money, Toolbar } from "@/components/ui/preview";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
-import { LiveToggle } from "@/components/shell/LiveEngine";
-import { timeAgo } from "@/lib/cn";
+import { cn, roleStyle, timeAgo } from "@/lib/cn";
 
-const METHODS = ["bKash", "Nagad", "Rocket", "Upay", "Card"];
-const STATUSES = ["COMPLETED", "PENDING", "PROCESSING", "FAILED", "REFUNDED"];
+const KIND_LABEL: Record<TxnKind, string> = {
+  deposit: "Deposit",
+  withdrawal: "Withdrawal",
+  adjustment: "Adjustment",
+  reversal: "Reversal",
+};
+
+const STATUS_STYLE: Record<TxnStatus, { cls: string; dot: string; label: string }> = {
+  pending: { cls: "bg-amber-50 text-amber-700 ring-amber-600/15", dot: "bg-amber-500", label: "Pending" },
+  completed: { cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/15", dot: "bg-emerald-500", label: "Completed" },
+  failed: { cls: "bg-rose-50 text-rose-700 ring-rose-600/15", dot: "bg-rose-500", label: "Rejected" },
+  reversed: { cls: "bg-slate-100 text-slate-600 ring-slate-500/15", dot: "bg-slate-400", label: "Reversed" },
+};
 
 export default function TransactionsPage() {
-  const feed = useAppSelector((s) => s.live.feed);
-  const lastId = useAppSelector((s) => s.live.lastId);
+  const dispatch = useAppDispatch();
+  const { has } = usePermissions();
+  const canRead = has("transactions:read");
+  const canReview = has("transactions:approve");
+  const canCreate = has("transactions:create");
 
-  const [status, setStatus] = useState("");
-  const [method, setMethod] = useState("");
-  const [range, setRange] = useState("all");
+  const { data, isLoading } = useGetTransactionsQuery({ limit: 400 }, { skip: !canRead });
+
+  const [kind, setKind] = useState<TxnKind | "">("");
+  const [statusF, setStatusF] = useState<TxnStatus | "">("");
   const [query, setQuery] = useState("");
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const [approve] = useApproveTransactionMutation();
+  const [reject] = useRejectTransactionMutation();
+  const [reverse] = useReverseTransactionMutation();
+
+  const all = useMemo(() => data?.transactions ?? [], [data]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    // Reference "now" from the newest event in the feed, so the filter stays a
-    // pure function of its inputs (feed is newest-first).
-    const now = feed.length ? new Date(feed[0].date).getTime() : 0;
-    const cutoff =
-      range === "24h" ? now - 864e5 : range === "7d" ? now - 7 * 864e5 : 0;
-    return feed.filter(
-      (p) =>
-        (!status || p.status === status) &&
-        (!method || p.method === method) &&
-        (!cutoff || new Date(p.date).getTime() >= cutoff) &&
+    return all.filter(
+      (t) =>
+        (!kind || t.kind === kind) &&
+        (!statusF || t.status === statusF) &&
         (!q ||
-          p.id.toLowerCase().includes(q) ||
-          p.customer.toLowerCase().includes(q) ||
-          p.email.toLowerCase().includes(q))
+          t.user_name.toLowerCase().includes(q) ||
+          t.reference.toLowerCase().includes(q) ||
+          t.note.toLowerCase().includes(q))
     );
-  }, [feed, status, method, range, query]);
+  }, [all, kind, statusF, query]);
 
-  const pg = usePagination(rows, 10);
+  const pg = usePagination(rows, 12);
 
-  const completed = feed.filter((p) => p.status === "COMPLETED");
-  const volume = completed.reduce((s, p) => s + p.amount, 0);
-  const fees = completed.reduce((s, p) => s + p.fee, 0);
+  const pending = all.filter((t) => t.status === "pending");
+  const pendingAmt = pending.reduce((s, t) => s + t.amount, 0);
+  const completed = all.filter((t) => t.status === "completed");
+  const credited = completed.filter((t) => t.type === "credit").reduce((s, t) => s + t.amount, 0);
+  const debited = completed.filter((t) => t.type === "debit").reduce((s, t) => s + t.amount, 0);
 
-  const resetFilters = () => {
-    setStatus(""); setMethod(""); setRange("all"); setQuery("");
+  const act = async (
+    t: BalanceTransaction,
+    fn: () => Promise<{ transaction: BalanceTransaction; user: { balance: number } }>,
+    verb: string,
+    tone: "success" | "warning" | "info"
+  ) => {
+    setBusyId(t.id);
+    try {
+      const res = await fn();
+      dispatch(
+        pushToast({
+          tone,
+          title: `${verb} · ${t.reference}`,
+          body: `${t.user_name} · balance now ৳${res.user.balance.toLocaleString()}`,
+        })
+      );
+      dispatch(notify({ tone, title: `${verb} ${t.reference}`, body: `${t.user_name} · ৳${t.amount.toLocaleString()}` }));
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      dispatch(pushToast({ tone: "danger", title: `Could not ${verb.toLowerCase()}`, body: e?.data?.error ?? "The gateway rejected this." }));
+    } finally {
+      setBusyId(null);
+    }
   };
-  const filtersActive = !!(status || method || query || range !== "all");
+
+  if (!canRead) {
+    return (
+      <>
+        <PageHeader title="Transactions" />
+        <Card>
+          <EmptyState
+            icon={<Icon.Shield width={20} height={20} />}
+            title="No access"
+            body="Your role does not have transactions:read."
+          />
+        </Card>
+      </>
+    );
+  }
 
   return (
     <>
       <PageHeader
         title="Transactions"
-        description="Every payment attempt flowing through the gateway, updating live."
+        description="Deposits and withdrawals move through pending → completed. Admins approve, reject or reverse."
         action={
-          <div className="flex items-center gap-2">
-            <LiveToggle />
-            <Button icon={<Icon.Download width={16} height={16} />}>Export CSV</Button>
-          </div>
+          canCreate ? (
+            <Button variant="primary" icon={<Icon.Plus width={16} height={16} />} onClick={() => setRequestOpen(true)}>
+              New request
+            </Button>
+          ) : undefined
         }
       />
 
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Settled volume" value={<Money amount={volume} />} icon={<Icon.Trend width={18} height={18} />} tone="emerald" footnote="Completed only" />
-        <StatCard label="Transactions" value={feed.length} icon={<Icon.Receipt width={18} height={18} />} tone="brand" />
-        <StatCard label="Fees collected" value={<Money amount={fees} />} icon={<Icon.Card width={18} height={18} />} tone="violet" />
-        <StatCard label="Success rate" value={`${Math.round((completed.length / (feed.length || 1)) * 100)}%`} icon={<Icon.Check width={18} height={18} />} tone="sky" />
+        <button
+          type="button"
+          onClick={() => setStatusF(statusF === "pending" ? "" : "pending")}
+          className="text-left"
+        >
+          <StatCard
+            label="Pending review"
+            value={pending.length}
+            icon={<Icon.Receipt width={18} height={18} />}
+            tone="amber"
+            footnote={<><Money amount={pendingAmt} /> awaiting</>}
+          />
+        </button>
+        <StatCard label="Credited" value={<Money amount={credited} />} icon={<Icon.Plus width={18} height={18} />} tone="emerald" footnote="Completed" />
+        <StatCard label="Debited" value={<Money amount={debited} />} icon={<Icon.Trend width={18} height={18} />} tone="brand" footnote="Completed" />
+        <StatCard label="Net settled" value={<Money amount={credited - debited} />} icon={<Icon.Chart width={18} height={18} />} tone="violet" footnote={`${all.length} entries`} />
       </div>
 
       <Card>
@@ -86,67 +164,130 @@ export default function TransactionsPage() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search ID, customer, email…"
+              placeholder="Reference, account or note…"
               className="h-9.5 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
             />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={range} onChange={(e) => setRange(e.target.value)} className="w-[120px]">
-              <option value="all">All time</option>
-              <option value="24h">Last 24h</option>
-              <option value="7d">Last 7 days</option>
-            </Select>
-            <Select value={method} onChange={(e) => setMethod(e.target.value)} className="w-[125px]">
-              <option value="">All methods</option>
-              {METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-            </Select>
-            <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-[135px]">
-              <option value="">All status</option>
-              {STATUSES.map((s) => <option key={s} value={s}>{s[0] + s.slice(1).toLowerCase()}</option>)}
-            </Select>
-            {filtersActive && (
-              <Button size="sm" variant="ghost" onClick={resetFilters} icon={<Icon.X width={14} height={14} />}>
-                Clear
-              </Button>
-            )}
-          </div>
+          <Select value={kind} onChange={(e) => setKind(e.target.value as TxnKind | "")} className="w-[150px]">
+            <option value="">All kinds</option>
+            <option value="deposit">Deposit</option>
+            <option value="withdrawal">Withdrawal</option>
+            <option value="adjustment">Adjustment</option>
+            <option value="reversal">Reversal</option>
+          </Select>
+          <Select value={statusF} onChange={(e) => setStatusF(e.target.value as TxnStatus | "")} className="w-[150px]">
+            <option value="">All status</option>
+            <option value="pending">Pending</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Rejected</option>
+            <option value="reversed">Reversed</option>
+          </Select>
         </Toolbar>
 
-        {pg.total === 0 ? (
-          <EmptyState icon={<Icon.Search width={20} height={20} />} title="No matching transactions" body="Adjust the filters to see more." />
+        {isLoading ? (
+          <div className="space-y-3 p-5">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
+        ) : pg.total === 0 ? (
+          <EmptyState
+            icon={<Icon.Receipt width={20} height={20} />}
+            title={all.length === 0 ? "No transactions yet" : "No matching transactions"}
+            body={
+              all.length === 0
+                ? "Submit a deposit or withdrawal request to get started."
+                : "Adjust the search or filters."
+            }
+            action={
+              canCreate && all.length === 0 ? (
+                <Button variant="primary" onClick={() => setRequestOpen(true)}>New request</Button>
+              ) : undefined
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] border-collapse text-left">
+            <table className="w-full min-w-[920px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-                  <th className="px-5 py-2.5">Transaction</th>
-                  <th className="px-5 py-2.5">Customer</th>
-                  <th className="px-5 py-2.5">Method</th>
+                  <th className="px-5 py-2.5">Reference</th>
+                  <th className="px-5 py-2.5">Account</th>
+                  <th className="px-5 py-2.5">Kind</th>
                   <th className="px-5 py-2.5 text-right">Amount</th>
                   <th className="px-5 py-2.5">Status</th>
                   <th className="px-5 py-2.5 text-right">When</th>
+                  <th className="px-5 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
-                {pg.slice.map((p) => (
-                  <tr
-                    key={p.id}
-                    className={`transition-colors hover:bg-slate-50/70 ${p.id === lastId ? "bg-emerald-50/50" : ""}`}
-                  >
-                    <td className="px-5 py-3 font-mono text-[12.5px] text-slate-900">{p.id}</td>
-                    <td className="px-5 py-3">
-                      <p className="text-[13px] font-medium text-slate-900">{p.customer}</p>
-                      <p className="text-[12px] text-slate-500">{p.email}</p>
-                    </td>
-                    <td className="px-5 py-3"><Badge>{p.method}</Badge></td>
-                    <td className="px-5 py-3 text-right">
-                      <Money amount={p.amount} />
-                      <p className="text-[11.5px] text-slate-400">fee <Money amount={p.fee} /></p>
-                    </td>
-                    <td className="px-5 py-3"><StatusPill value={p.status} /></td>
-                    <td className="px-5 py-3 text-right text-[12px] text-slate-500">{timeAgo(p.date)}</td>
-                  </tr>
-                ))}
+                {pg.slice.map((t) => {
+                  const s = roleStyle(t.user_role);
+                  const st = STATUS_STYLE[t.status];
+                  const dimmed = t.status === "failed" || t.status === "reversed";
+                  const canReverse = canReview && t.status === "completed" && t.kind !== "reversal";
+                  return (
+                    <tr key={t.id} className={cn("transition-colors hover:bg-slate-50/70", dimmed && "opacity-70")}>
+                      <td className="px-5 py-3">
+                        <span className="tnum text-[12px] font-medium text-slate-500">{t.reference}</span>
+                        <p className="text-[11px] capitalize text-slate-400">{t.method}</p>
+                      </td>
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <Avatar name={t.user_name} size="xs" color={s.avatar} />
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-medium text-slate-900">{t.user_name}</p>
+                            <p className="text-[11px] text-slate-400">{s.label}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3">
+                        <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-slate-700">
+                          <span className={cn("h-1.5 w-1.5 rounded-full", t.type === "credit" ? "bg-emerald-500" : "bg-amber-500")} />
+                          {KIND_LABEL[t.kind]}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <span className={cn("tnum font-semibold", t.type === "credit" ? "text-emerald-700" : "text-amber-700")}>
+                          {t.type === "credit" ? "+" : "−"}<Money amount={t.amount} />
+                        </span>
+                      </td>
+                      <td className="px-5 py-3">
+                        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium ring-1 ring-inset", st.cls)}>
+                          <span className={cn("h-1.5 w-1.5 rounded-full", st.dot)} />
+                          {st.label}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3 text-right text-[12px] text-slate-500">{timeAgo(t.created_at)}</td>
+                      <td className="px-5 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {canReview && t.status === "pending" && (
+                            <>
+                              <Button size="sm" variant="primary" loading={busyId === t.id}
+                                className="bg-emerald-600 hover:bg-emerald-700"
+                                icon={<Icon.Check width={13} height={13} />}
+                                onClick={() => act(t, () => approve(t.id).unwrap(), "Approved", "success")}>
+                                Approve
+                              </Button>
+                              <Button size="sm" variant="danger" loading={busyId === t.id}
+                                onClick={() => act(t, () => reject({ id: t.id }).unwrap(), "Rejected", "warning")}>
+                                Reject
+                              </Button>
+                            </>
+                          )}
+                          {canReverse && (
+                            <Button size="sm" variant="subtle" loading={busyId === t.id}
+                              onClick={() => act(t, () => reverse({ id: t.id }).unwrap(), "Reversed", "warning")}>
+                              Reverse
+                            </Button>
+                          )}
+                          {!canReview || (t.status !== "pending" && !canReverse) ? (
+                            <span className="text-[12px] text-slate-300">—</span>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -154,6 +295,8 @@ export default function TransactionsPage() {
 
         <Pagination {...pg} onChange={pg.setPage} unit="transactions" />
       </Card>
+
+      {canCreate && <RequestDrawer open={requestOpen} onClose={() => setRequestOpen(false)} />}
     </>
   );
 }

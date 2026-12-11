@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useAppDispatch, usePermissions } from "@/store/hooks";
+import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
 import { startImpersonation } from "@/store/authSlice";
 import {
@@ -11,6 +11,7 @@ import {
   useUpdateUserStatusMutation,
 } from "@/store/apiSlice";
 import { CreateAccountDrawer } from "./CreateAccountDrawer";
+import { MoneyDrawer } from "./MoneyDrawer";
 import { Icon } from "@/components/ui/Icons";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import {
@@ -24,6 +25,8 @@ import {
   Skeleton,
 } from "@/components/ui/primitives";
 import { cn, formatDate, roleStyle } from "@/lib/cn";
+import { Money } from "@/components/ui/preview";
+import type { User } from "@/store/authSlice";
 
 const ROLE_TABS = [
   { value: "", label: "All" },
@@ -38,6 +41,8 @@ export function DirectoryClient() {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const { user, canReadUsers, canCreateUsers, canUpdateUsers } = usePermissions();
+  const canManageBalance = useAppSelector((st) => st.auth.permissions.includes("balance:manage"));
+  const [moneyTarget, setMoneyTarget] = useState<User | null>(null);
 
   const [roleFilter, setRoleFilter] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "disabled">("all");
@@ -276,7 +281,7 @@ export function DirectoryClient() {
             <table className="w-full min-w-[720px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line-soft bg-sunken/40">
-                  {["Account", "Role", "Relationship", "Status", "Joined", ""].map(
+                  {["Account", "Role", "Balance", "Status", "Joined", "Actions"].map(
                     (h, i) => (
                       <th
                         key={h || i}
@@ -327,19 +332,17 @@ export function DirectoryClient() {
                         </Badge>
                       </td>
 
-                      <td className="px-5 py-3 text-[12.5px] text-slate-600">
-                        {u.role === "partner" ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            <Icon.Hierarchy width={14} height={14} className="text-slate-400" />
-                            {u.agent_count} agent{u.agent_count === 1 ? "" : "s"}
-                          </span>
-                        ) : u.partner_name ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            <Icon.ChevronRight width={14} height={14} className="text-slate-400" />
-                            {u.partner_name}
-                          </span>
-                        ) : (
-                          <span className="text-slate-300">—</span>
+                      <td className="px-5 py-3">
+                        <p className={cn(
+                          "tnum text-[13px] font-semibold",
+                          u.balance < 0 ? "text-rose-600" : u.balance > 0 ? "text-slate-900" : "text-slate-400"
+                        )}>
+                          <Money amount={u.balance} />
+                        </p>
+                        {u.credit_limit > 0 && (
+                          <p className="text-[11px] text-slate-400">
+                            limit <Money amount={u.credit_limit} />
+                          </p>
                         )}
                       </td>
 
@@ -366,31 +369,37 @@ export function DirectoryClient() {
 
                       <td className="px-5 py-3">
                         <div className="flex items-center justify-end gap-1.5">
-                          {isAdmin && !self && u.is_active && (
+                          {canManageBalance && (
                             <Button
                               size="sm"
                               variant="secondary"
+                              onClick={() => setMoneyTarget(u)}
+                              icon={<Icon.Card width={13} height={13} />}
+                            >
+                              Money
+                            </Button>
+                          )}
+                          {isAdmin && !self && u.is_active && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
                               loading={impId === u.id}
                               disabled={imping}
                               onClick={() => loginAs(u.id, u.name)}
                               icon={<Icon.Logout width={13} height={13} />}
-                              className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                             >
                               Login as
                             </Button>
                           )}
-                          {canUpdateUsers && !self ? (
+                          {canUpdateUsers && !self && (
                             <Button
                               size="sm"
                               variant={u.is_active ? "danger" : "secondary"}
                               loading={pendingId === u.id}
                               onClick={() => toggleStatus(u.id, u.name, !u.is_active)}
-                              className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                             >
                               {u.is_active ? "Disable" : "Enable"}
                             </Button>
-                          ) : (
-                            !isAdmin && <span className="text-[12px] text-slate-300">—</span>
                           )}
                         </div>
                       </td>
@@ -410,6 +419,14 @@ export function DirectoryClient() {
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
           currentUser={user}
+        />
+      )}
+
+      {canManageBalance && (
+        <MoneyDrawer
+          open={moneyTarget !== null}
+          onClose={() => setMoneyTarget(null)}
+          account={moneyTarget}
         />
       )}
     </>

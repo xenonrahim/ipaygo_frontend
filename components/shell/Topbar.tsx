@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { toggleSidebar } from "@/store/uiSlice";
 import { logout } from "@/store/authSlice";
-import { NAV } from "@/lib/nav";
+import { findNavMatch } from "@/lib/nav";
 import { useDismiss } from "@/lib/useDismiss";
 import { Icon } from "@/components/ui/Icons";
 import { NotificationBell } from "@/components/shell/NotificationBell";
@@ -105,9 +105,7 @@ export function Topbar() {
       s.auth.permissions.includes("agents:read")
   );
 
-  const current = NAV.find(
-    (n) => pathname === n.href || pathname.startsWith(n.href + "/")
-  );
+  const current = findNavMatch(pathname);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,6 +125,14 @@ export function Topbar() {
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 md:flex">
         <span className="text-[13px] text-slate-400">Console</span>
+        {current?.parentLabel && (
+          <>
+            <Icon.ChevronRight width={14} height={14} className="text-slate-300" />
+            <span className="truncate text-[13px] text-slate-400">
+              {current.parentLabel}
+            </span>
+          </>
+        )}
         <Icon.ChevronRight width={14} height={14} className="text-slate-300" />
         <span className="truncate text-[13px] font-medium text-slate-900">
           {current?.label ?? "Overview"}

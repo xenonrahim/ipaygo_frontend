@@ -38,6 +38,12 @@ export const Icon = {
       <path d="M16.5 4.06a3.25 3.25 0 0 1 0 5.88" />
     </Base>
   ),
+  User: (p: P) => (
+    <Base {...p}>
+      <path d="M19 20v-1.5a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4V20" />
+      <circle cx="12" cy="7.5" r="3.5" />
+    </Base>
+  ),
   Hierarchy: (p: P) => (
     <Base {...p}>
       <rect x="9" y="2.5" width="6" height="5" rx="1.6" />
