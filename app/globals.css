@@ -1,26 +1,119 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* ============================================================
+   New Gateway — Design Tokens
+   Light theme · Neutral: slate · Brand: indigo · White surfaces on soft canvas
+   ============================================================ */
+
+@theme {
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  /* Brand */
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d2fe;
+  --color-brand-300: #a5b4fc;
+  --color-brand-400: #818cf8;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+  --color-brand-800: #3730a3;
+  --color-brand-900: #312e81;
+
+  /* Canvas + surfaces */
+  --color-canvas: #f7f8fc;
+  --color-surface: #ffffff;
+  --color-sunken: #f3f5fa;
+
+  /* Navigation shell (white) */
+  --color-nav: #ffffff;
+  --color-nav-soft: #f5f6fb;
+  --color-nav-line: #e9ecf4;
+  --color-nav-text: #64748b;
+  --color-nav-text-strong: #0f172a;
+
+  /* Lines */
+  --color-line: #e5e8f0;
+  --color-line-soft: #eef0f6;
+
+  /* Shadows */
+  --shadow-card: 0 1px 2px 0 rgb(16 24 40 / 0.04),
+    0 1px 3px 0 rgb(16 24 40 / 0.06);
+  --shadow-pop: 0 10px 30px -8px rgb(16 24 40 / 0.18),
+    0 4px 10px -4px rgb(16 24 40 / 0.08);
+  --shadow-ring: 0 0 0 4px rgb(99 102 241 / 0.12);
+
+  --animate-pop-in: pop-in 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
+  --animate-slide-up: slide-up 0.28s cubic-bezier(0.2, 0.8, 0.3, 1);
+  --animate-fade-in: fade-in 0.2s ease-out;
+  --animate-shimmer: shimmer 1.4s linear infinite;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes shimmer {
+  from { background-position: -400px 0; }
+  to   { background-position: 400px 0; }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html,
+body {
+  height: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-canvas);
+  color: var(--color-slate-900);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
+
+/* Focus ring — consistent across every interactive element */
+*:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Scrollbars */
+@supports (scrollbar-width: thin) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd2e1 transparent;
+  }
+}
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: #cbd2e1;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background-clip: content-box; background-color: #aeb7cb; }
+
+.nav-scroll::-webkit-scrollbar-thumb { background-color: #dfe3ed; background-clip: content-box; }
+
+/* Skeleton shimmer */
+.skeleton {
+  background: linear-gradient(90deg, #eceff5 0%, #f6f8fc 40%, #eceff5 80%);
+  background-size: 400px 100%;
+  animation: var(--animate-shimmer);
+}
+
+/* Number tabular alignment for metrics */
+.tnum { font-variant-numeric: tabular-nums; }

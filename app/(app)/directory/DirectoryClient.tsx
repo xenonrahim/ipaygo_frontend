@@ -1,0 +1,417 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAppDispatch, usePermissions } from "@/store/hooks";
+import { notify, pushToast } from "@/store/uiSlice";
+import { startImpersonation } from "@/store/authSlice";
+import {
+  useGetUsersQuery,
+  useImpersonateMutation,
+  useUpdateUserStatusMutation,
+} from "@/store/apiSlice";
+import { CreateAccountDrawer } from "./CreateAccountDrawer";
+import { Icon } from "@/components/ui/Icons";
+import { Pagination, usePagination } from "@/components/ui/Pagination";
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  PageHeader,
+  Select,
+  Skeleton,
+} from "@/components/ui/primitives";
+import { cn, formatDate, roleStyle } from "@/lib/cn";
+
+const ROLE_TABS = [
+  { value: "", label: "All" },
+  { value: "admin", label: "Admins" },
+  { value: "merchant", label: "Merchants" },
+  { value: "partner", label: "Partners" },
+  { value: "agent", label: "Agents" },
+];
+
+export function DirectoryClient() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const dispatch = useAppDispatch();
+  const { user, canReadUsers, canCreateUsers, canUpdateUsers } = usePermissions();
+
+  const [roleFilter, setRoleFilter] = useState("");
+  const [status, setStatus] = useState<"all" | "active" | "disabled">("all");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [pendingId, setPendingId] = useState<number | null>(null);
+
+  // The topbar pushes ?q=… here. The field stays locally editable after that,
+  // so the URL value is adopted during render whenever it actually changes —
+  // the documented alternative to syncing props into state with an effect.
+  const urlQuery = searchParams.get("q") ?? "";
+  const [query, setQuery] = useState(urlQuery);
+  const [seenUrlQuery, setSeenUrlQuery] = useState(urlQuery);
+  if (urlQuery !== seenUrlQuery) {
+    setSeenUrlQuery(urlQuery);
+    setQuery(urlQuery);
+  }
+
+  const { data, isLoading, isFetching } = useGetUsersQuery(
+    roleFilter ? { role: roleFilter } : undefined,
+    { skip: !canReadUsers }
+  );
+  const [updateStatus] = useUpdateUserStatusMutation();
+  const [impersonate, { isLoading: imping }] = useImpersonateMutation();
+  const [impId, setImpId] = useState<number | null>(null);
+
+  const users = useMemo(() => {
+    let list = data?.users ?? [];
+    if (status !== "all") {
+      list = list.filter((u) => (status === "active" ? u.is_active : !u.is_active));
+    }
+    const q = query.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (u) =>
+          u.name.toLowerCase().includes(q) ||
+          u.email.toLowerCase().includes(q) ||
+          (u.partner_name ?? "").toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [data, status, query]);
+
+  const pg = usePagination(users, 8);
+
+  if (!user) return null;
+
+  const isPartner = user.role === "partner";
+  const isAdmin = user.role === "admin";
+
+  const toggleStatus = async (id: number, name: string, next: boolean) => {
+    setPendingId(id);
+    try {
+      await updateStatus({ id, is_active: next }).unwrap();
+      dispatch(
+        pushToast({
+          tone: next ? "success" : "warning",
+          title: next ? "Account enabled" : "Account disabled",
+          body: `${name} ${next ? "can sign in again." : "can no longer sign in."}`,
+        })
+      );
+      dispatch(
+        notify({
+          tone: next ? "success" : "warning",
+          title: next ? `${name} enabled` : `${name} disabled`,
+          body: next
+            ? "The account was re-activated and sessions are allowed."
+            : "The account was deactivated — existing tokens are rejected.",
+        })
+      );
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      dispatch(
+        pushToast({
+          tone: "danger",
+          title: "Update failed",
+          body: e?.data?.error ?? "The gateway rejected this change.",
+        })
+      );
+    } finally {
+      setPendingId(null);
+    }
+  };
+
+  const loginAs = async (id: number, name: string) => {
+    setImpId(id);
+    try {
+      const session = await impersonate(id).unwrap();
+      dispatch(startImpersonation(session));
+      dispatch(
+        pushToast({
+          tone: "info",
+          title: `Signed in as ${name}`,
+          body: "You're now viewing the console as this user.",
+        })
+      );
+      router.push("/overview");
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      dispatch(
+        pushToast({
+          tone: "danger",
+          title: "Could not sign in as user",
+          body: e?.data?.error ?? "The gateway rejected this request.",
+        })
+      );
+    } finally {
+      setImpId(null);
+    }
+  };
+
+  const activeCount = (data?.users ?? []).filter((u) => u.is_active).length;
+
+  return (
+    <>
+      <PageHeader
+        title={isPartner ? "My agents" : "Directory"}
+        description={
+          isPartner
+            ? "Every agent operating under your partner account."
+            : "All accounts on the gateway, with the role and status attached to each."
+        }
+        action={
+          canCreateUsers ? (
+            <Button
+              variant="primary"
+              icon={<Icon.Plus width={16} height={16} />}
+              onClick={() => setDrawerOpen(true)}
+            >
+              {isPartner ? "Add agent" : "Create account"}
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <Card>
+        {/* ------------------------------------------------- Toolbar */}
+        <div className="flex flex-col gap-3 border-b border-line-soft p-4 lg:flex-row lg:items-center lg:justify-between">
+          {!isPartner ? (
+            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sunken p-1">
+              {ROLE_TABS.map((t) => (
+                <button
+                  key={t.value}
+                  onClick={() => setRoleFilter(t.value)}
+                  className={cn(
+                    "cursor-pointer rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-all duration-150",
+                    roleFilter === t.value
+                      ? "bg-white text-slate-900 shadow-card"
+                      : "text-slate-500 hover:text-slate-800"
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[13px] text-slate-500">
+              <span className="font-semibold text-slate-900">{activeCount}</span>{" "}
+              active of {data?.users.length ?? 0}
+            </p>
+          )}
+
+          <div className="flex flex-1 items-center gap-2 lg:max-w-md lg:justify-end">
+            <div className="relative flex-1 lg:max-w-[240px]">
+              <Icon.Search
+                width={16}
+                height={16}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Name, email or partner…"
+                aria-label="Filter accounts"
+                className="h-9.5 w-full rounded-lg border border-line bg-white pl-9 pr-8 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
+              />
+              {query && (
+                <button
+                  onClick={() => setQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-700"
+                >
+                  <Icon.X width={14} height={14} />
+                </button>
+              )}
+            </div>
+
+            <Select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as typeof status)}
+              className="w-[130px]"
+              aria-label="Filter by status"
+            >
+              <option value="all">All status</option>
+              <option value="active">Active</option>
+              <option value="disabled">Disabled</option>
+            </Select>
+          </div>
+        </div>
+
+        {/* --------------------------------------------------- Table */}
+        {isLoading ? (
+          <div className="space-y-3 p-5">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
+        ) : users.length === 0 ? (
+          <EmptyState
+            icon={<Icon.Search width={20} height={20} />}
+            title={query || status !== "all" ? "No matching accounts" : "No accounts yet"}
+            body={
+              query || status !== "all"
+                ? "Try a different search term or clear the filters."
+                : "Create the first account to populate the directory."
+            }
+            action={
+              query || status !== "all" ? (
+                <Button
+                  onClick={() => {
+                    setQuery("");
+                    setStatus("all");
+                    setRoleFilter("");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : canCreateUsers ? (
+                <Button variant="primary" onClick={() => setDrawerOpen(true)}>
+                  Create account
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] border-collapse text-left">
+              <thead>
+                <tr className="border-b border-line-soft bg-sunken/40">
+                  {["Account", "Role", "Relationship", "Status", "Joined", ""].map(
+                    (h, i) => (
+                      <th
+                        key={h || i}
+                        className={cn(
+                          "px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500",
+                          i === 5 && "text-right"
+                        )}
+                      >
+                        {h}
+                      </th>
+                    )
+                  )}
+                </tr>
+              </thead>
+              <tbody
+                className={cn(
+                  "divide-y divide-line-soft transition-opacity",
+                  isFetching && "opacity-60"
+                )}
+              >
+                {pg.slice.map((u) => {
+                  const s = roleStyle(u.role);
+                  const self = u.id === user.id;
+                  return (
+                    <tr key={u.id} className="group transition-colors hover:bg-slate-50/70">
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          <Avatar name={u.name} size="sm" color={s.avatar} />
+                          <div className="min-w-0">
+                            <p className="flex items-center gap-1.5 text-[13.5px] font-medium text-slate-900">
+                              <span className="truncate">{u.name}</span>
+                              {self && (
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-500">
+                                  You
+                                </span>
+                              )}
+                            </p>
+                            <p className="truncate text-[12px] text-slate-500">
+                              {u.email}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="px-5 py-3">
+                        <Badge className={s.badge} dot={s.dot}>
+                          {s.label}
+                        </Badge>
+                      </td>
+
+                      <td className="px-5 py-3 text-[12.5px] text-slate-600">
+                        {u.role === "partner" ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Icon.Hierarchy width={14} height={14} className="text-slate-400" />
+                            {u.agent_count} agent{u.agent_count === 1 ? "" : "s"}
+                          </span>
+                        ) : u.partner_name ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Icon.ChevronRight width={14} height={14} className="text-slate-400" />
+                            {u.partner_name}
+                          </span>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+
+                      <td className="px-5 py-3">
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1.5 text-[12.5px] font-medium",
+                            u.is_active ? "text-emerald-700" : "text-rose-600"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "h-1.5 w-1.5 rounded-full",
+                              u.is_active ? "bg-emerald-500" : "bg-rose-500"
+                            )}
+                          />
+                          {u.is_active ? "Active" : "Disabled"}
+                        </span>
+                      </td>
+
+                      <td className="px-5 py-3 text-[12.5px] text-slate-500">
+                        {formatDate(u.created_at)}
+                      </td>
+
+                      <td className="px-5 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {isAdmin && !self && u.is_active && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              loading={impId === u.id}
+                              disabled={imping}
+                              onClick={() => loginAs(u.id, u.name)}
+                              icon={<Icon.Logout width={13} height={13} />}
+                              className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                            >
+                              Login as
+                            </Button>
+                          )}
+                          {canUpdateUsers && !self ? (
+                            <Button
+                              size="sm"
+                              variant={u.is_active ? "danger" : "secondary"}
+                              loading={pendingId === u.id}
+                              onClick={() => toggleStatus(u.id, u.name, !u.is_active)}
+                              className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                            >
+                              {u.is_active ? "Disable" : "Enable"}
+                            </Button>
+                          ) : (
+                            !isAdmin && <span className="text-[12px] text-slate-300">—</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <Pagination {...pg} onChange={pg.setPage} unit="accounts" />
+      </Card>
+
+      {canCreateUsers && (
+        <CreateAccountDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          currentUser={user}
+        />
+      )}
+    </>
+  );
+}

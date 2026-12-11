@@ -1,0 +1,133 @@
+import { createSlice, PayloadAction } from "@reduxjs/toolkit";
+
+export type UserRole = "admin" | "merchant" | "partner" | "agent";
+
+export interface User {
+  id: number;
+  name: string;
+  email: string;
+  role: UserRole;
+  partner_id?: number | null;
+  partner_name?: string | null;
+  agent_count: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Session {
+  token: string;
+  user: User;
+  permissions: string[];
+}
+
+interface AuthState {
+  token: string | null;
+  user: User | null;
+  permissions: string[];
+  /** When an admin is signed in as another user, their real session is kept here. */
+  impersonator: Session | null;
+  hydrated: boolean;
+}
+
+const initialState: AuthState = {
+  token: null,
+  user: null,
+  permissions: [],
+  impersonator: null,
+  hydrated: false,
+};
+
+const STORAGE_KEY = "new_gateway_auth";
+
+function persist(state: AuthState) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({
+      token: state.token,
+      user: state.user,
+      permissions: state.permissions,
+      impersonator: state.impersonator,
+    })
+  );
+}
+
+const authSlice = createSlice({
+  name: "auth",
+  initialState,
+  reducers: {
+    setCredentials: (state, action: PayloadAction<Session>) => {
+      state.token = action.payload.token;
+      state.user = action.payload.user;
+      state.permissions = action.payload.permissions;
+      state.impersonator = null;
+      state.hydrated = true;
+      persist(state);
+    },
+
+    /** Admin steps into another user's session, keeping their own to return to. */
+    startImpersonation: (state, action: PayloadAction<Session>) => {
+      if (!state.impersonator && state.token && state.user) {
+        state.impersonator = {
+          token: state.token,
+          user: state.user,
+          permissions: state.permissions,
+        };
+      }
+      state.token = action.payload.token;
+      state.user = action.payload.user;
+      state.permissions = action.payload.permissions;
+      persist(state);
+    },
+
+    /** Return to the admin's own session. */
+    stopImpersonation: (state) => {
+      if (state.impersonator) {
+        state.token = state.impersonator.token;
+        state.user = state.impersonator.user;
+        state.permissions = state.impersonator.permissions;
+        state.impersonator = null;
+        persist(state);
+      }
+    },
+
+    hydrateAuth: (state) => {
+      if (typeof window !== "undefined") {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            state.token = parsed.token ?? null;
+            state.user = parsed.user ?? null;
+            state.permissions = parsed.permissions ?? [];
+            state.impersonator = parsed.impersonator ?? null;
+          } catch {
+            localStorage.removeItem(STORAGE_KEY);
+          }
+        }
+      }
+      state.hydrated = true;
+    },
+
+    logout: (state) => {
+      state.token = null;
+      state.user = null;
+      state.permissions = [];
+      state.impersonator = null;
+      state.hydrated = true;
+      if (typeof window !== "undefined") {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    },
+  },
+});
+
+export const {
+  setCredentials,
+  startImpersonation,
+  stopImpersonation,
+  hydrateAuth,
+  logout,
+} = authSlice.actions;
+export default authSlice.reducer;

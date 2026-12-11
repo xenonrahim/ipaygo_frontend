@@ -1,0 +1,162 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { toggleSidebar } from "@/store/uiSlice";
+import { logout } from "@/store/authSlice";
+import { NAV } from "@/lib/nav";
+import { useDismiss } from "@/lib/useDismiss";
+import { Icon } from "@/components/ui/Icons";
+import { NotificationBell } from "@/components/shell/NotificationBell";
+import { Avatar, Badge } from "@/components/ui/primitives";
+import { cn, roleStyle } from "@/lib/cn";
+
+function UserMenu() {
+  const [open, setOpen] = useState(false);
+  const dispatch = useAppDispatch();
+  const user = useAppSelector((s) => s.auth.user);
+  const ref = useDismiss<HTMLDivElement>(open, () => setOpen(false));
+  if (!user) return null;
+  const rs = roleStyle(user.role);
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className={cn(
+          "flex h-9.5 cursor-pointer items-center gap-2 rounded-lg border pl-1 pr-1.5 transition-all duration-150 sm:pr-2",
+          open
+            ? "border-brand-200 bg-brand-50"
+            : "border-line bg-white hover:bg-slate-50"
+        )}
+      >
+        <Avatar name={user.name} size="sm" color={rs.avatar} className="h-7.5 w-7.5" />
+        <span className="hidden min-w-0 flex-col items-start leading-none sm:flex">
+          <span className="max-w-[140px] truncate text-[12.5px] font-semibold text-slate-900">
+            {user.name}
+          </span>
+          <span className="mt-0.5 text-[11px] text-slate-500">{rs.label}</span>
+        </span>
+        <Icon.ChevronDown
+          width={15}
+          height={15}
+          className={cn(
+            "text-slate-400 transition-transform duration-200",
+            open && "rotate-180"
+          )}
+        />
+      </button>
+
+      {open && (
+        <div
+          className="absolute right-0 top-[calc(100%+10px)] z-50 w-64 overflow-hidden rounded-xl border border-line bg-white shadow-pop"
+          style={{ animation: "var(--animate-pop-in)" }}
+        >
+          <div className="flex items-center gap-3 border-b border-line-soft px-4 py-3.5">
+            <Avatar name={user.name} color={rs.avatar} />
+            <div className="min-w-0">
+              <p className="truncate text-[13.5px] font-semibold text-slate-900">
+                {user.name}
+              </p>
+              <p className="truncate text-[12px] text-slate-500">{user.email}</p>
+            </div>
+          </div>
+
+          <div className="px-4 py-2.5">
+            <Badge className={rs.badge} dot={rs.dot}>
+              {rs.label}
+            </Badge>
+          </div>
+
+          <div className="border-t border-line-soft p-1.5">
+            <Link
+              href="/account"
+              onClick={() => setOpen(false)}
+              className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+            >
+              <Icon.Settings width={16} height={16} className="text-slate-400" />
+              Account settings
+            </Link>
+            <button
+              onClick={() => dispatch(logout())}
+              className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-rose-600 transition-colors hover:bg-rose-50"
+            >
+              <Icon.Logout width={16} height={16} />
+              Sign out
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Topbar() {
+  const dispatch = useAppDispatch();
+  const pathname = usePathname();
+  const router = useRouter();
+  const [query, setQuery] = useState("");
+  const canSearch = useAppSelector(
+    (s) =>
+      s.auth.permissions.includes("users:read") ||
+      s.auth.permissions.includes("agents:read")
+  );
+
+  const current = NAV.find(
+    (n) => pathname === n.href || pathname.startsWith(n.href + "/")
+  );
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    router.push(`/directory?q=${encodeURIComponent(query.trim())}`);
+  };
+
+  return (
+    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-white/85 px-4 backdrop-blur-md sm:px-6">
+      <button
+        onClick={() => dispatch(toggleSidebar())}
+        aria-label="Open navigation"
+        className="flex h-9.5 w-9.5 cursor-pointer items-center justify-center rounded-lg border border-line text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900 lg:hidden"
+      >
+        <Icon.Menu width={18} height={18} />
+      </button>
+
+      {/* Breadcrumb */}
+      <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 md:flex">
+        <span className="text-[13px] text-slate-400">Console</span>
+        <Icon.ChevronRight width={14} height={14} className="text-slate-300" />
+        <span className="truncate text-[13px] font-medium text-slate-900">
+          {current?.label ?? "Overview"}
+        </span>
+      </nav>
+
+      <div className="flex-1" />
+
+      {canSearch && (
+        <form onSubmit={submit} className="relative hidden sm:block">
+          <Icon.Search
+            width={16}
+            height={16}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+          />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search directory…"
+            aria-label="Search directory"
+            className="h-9.5 w-[200px] rounded-lg border border-line bg-slate-50/70 pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-200 hover:border-slate-300 focus:w-[280px] focus:border-brand-500 focus:bg-white focus:shadow-ring focus:outline-none"
+          />
+        </form>
+      )}
+
+      <NotificationBell />
+
+      <span className="hidden h-6 w-px bg-line sm:block" />
+
+      <UserMenu />
+    </header>
+  );
+}
