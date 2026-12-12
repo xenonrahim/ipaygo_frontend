@@ -28,7 +28,6 @@ import {
   PageHeader,
   Select,
   Skeleton,
-  StatCard,
 } from "@/components/ui/primitives";
 import { Money } from "@/components/ui/preview";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
@@ -110,7 +109,7 @@ export default function NetworkPage() {
     return list;
   }, [rawAgents, query, statusTab, sortKey]);
 
-  const pg = usePagination(agents, 8);
+  const pg = usePagination(agents, 10);
 
   if (!user) return null;
 
@@ -165,6 +164,31 @@ export default function NetworkPage() {
     }
   };
 
+  // Secondary partner actions, kept out of the header row so the money
+  // buttons stay the obvious ones.
+  const partnerMenu = (p: User): (MenuItem | "divider")[] => {
+    const items: (MenuItem | "divider")[] = [
+      { label: "Profile & MFS", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${p.id}`) },
+      { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(p) },
+    ];
+    if (canUpdateUsers) {
+      items.push({ label: "Edit profile", icon: <Icon.Edit width={15} height={15} />, onClick: () => setEditTarget(p) });
+    }
+    if (isAdmin && p.is_active && p.id !== user.id) {
+      items.push({ label: "Login as", icon: <Icon.Logout width={15} height={15} />, onClick: () => loginAs(p), disabled: impId === p.id });
+    }
+    if (canUpdateUsers && p.id !== user.id) {
+      items.push("divider", {
+        label: p.is_active ? "Block account" : "Unblock account",
+        icon: <Icon.Power width={15} height={15} />,
+        tone: p.is_active ? "danger" : "default",
+        onClick: () => toggleStatus(p),
+        disabled: pendingId === p.id,
+      });
+    }
+    return items;
+  };
+
   const rowMenu = (a: User): (MenuItem | "divider")[] => {
     const items: (MenuItem | "divider")[] = [
       { label: "View profile & MFS", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${a.id}`) },
@@ -209,56 +233,69 @@ export default function NetworkPage() {
         }
       />
 
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {isLoading ? (
-          Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-5">
-              <Skeleton className="h-3.5 w-24" />
-              <Skeleton className="mt-3 h-7 w-16" />
-            </Card>
-          ))
-        ) : (
-          <>
-            <StatCard
-              label="Total partners"
-              value={partners.length}
-              icon={<Icon.Hierarchy width={18} height={18} />}
-              tone="brand"
-              footnote={`${activePartners} active · ${partners.length - activePartners} disabled`}
-            />
-            <StatCard
-              label="Partner float"
-              value={<Money amount={partnerBalance} />}
-              icon={<Icon.Card width={18} height={18} />}
-              tone={partnerBalance < 0 ? "amber" : "emerald"}
-              footnote="combined partner balance"
-            />
-            <StatCard
-              label="Total agents"
-              value={allAgents.length}
-              icon={<Icon.Users width={18} height={18} />}
-              tone="violet"
-              footnote={`${activeAgents} active · ${allAgents.length - activeAgents} disabled`}
-            />
-            <StatCard
-              label="Agent float"
-              value={<Money amount={agentBalance} />}
-              icon={<Icon.Trend width={18} height={18} />}
-              tone={agentBalance < 0 ? "amber" : "sky"}
-              footnote="combined agent balance"
-            />
-          </>
-        )}
-      </div>
+      {/* Network totals: one slim strip rather than four tall tiles, so the
+          partner tree below it starts above the fold. */}
+      <Card className="mb-3 grid grid-cols-2 divide-line-soft sm:grid-cols-4 sm:divide-x">
+        {isLoading
+          ? Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="px-3.5 py-2.5">
+                <Skeleton className="h-3 w-20" />
+                <Skeleton className="mt-1.5 h-5 w-16" />
+              </div>
+            ))
+          : [
+              {
+                label: "Partners",
+                value: String(partners.length),
+                hint: `${activePartners} active · ${partners.length - activePartners} off`,
+                icon: <Icon.Hierarchy width={14} height={14} />,
+                tone: "bg-brand-50 text-brand-600",
+              },
+              {
+                label: "Partner float",
+                value: <Money amount={partnerBalance} />,
+                hint: "combined balance",
+                icon: <Icon.Card width={14} height={14} />,
+                tone: partnerBalance < 0 ? "bg-amber-50 text-amber-600" : "bg-emerald-50 text-emerald-600",
+              },
+              {
+                label: "Agents",
+                value: String(allAgents.length),
+                hint: `${activeAgents} active · ${allAgents.length - activeAgents} off`,
+                icon: <Icon.Users width={14} height={14} />,
+                tone: "bg-violet-50 text-violet-600",
+              },
+              {
+                label: "Agent float",
+                value: <Money amount={agentBalance} />,
+                hint: "combined balance",
+                icon: <Icon.Trend width={14} height={14} />,
+                tone: agentBalance < 0 ? "bg-amber-50 text-amber-600" : "bg-sky-50 text-sky-600",
+              },
+            ].map((c) => (
+              <div key={c.label} className="min-w-0 px-3.5 py-2.5">
+                <div className="flex items-center gap-1.5">
+                  <span className={cn("flex h-5 w-5 shrink-0 items-center justify-center rounded", c.tone)}>
+                    {c.icon}
+                  </span>
+                  <p className="truncate text-[11.5px] font-medium text-slate-500">{c.label}</p>
+                </div>
+                <p className="tnum mt-1 truncate text-[17px] font-semibold leading-none tracking-[-0.02em] text-slate-900">
+                  {c.value}
+                </p>
+                <p className="mt-1 truncate text-[11px] text-slate-400">{c.hint}</p>
+              </div>
+            ))}
+      </Card>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         {/* ------------------------------------------- Partner list */}
-        <Card className="lg:col-span-4 xl:col-span-3">
+        <Card className="self-start lg:col-span-3">
           <CardHeader title="Partners" subtitle={`${partners.length} total`} />
           {isLoading ? (
-            <div className="space-y-2.5 p-4">
+            <div className="space-y-2 p-3">
               {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-14 w-full" />
+                <Skeleton key={i} className="h-11 w-full" />
               ))}
             </div>
           ) : partners.length === 0 ? (
@@ -268,7 +305,7 @@ export default function NetworkPage() {
               body="Create a partner account to start building the network."
             />
           ) : (
-            <ul className="max-h-[560px] overflow-y-auto p-2">
+            <ul className="max-h-[420px] overflow-y-auto p-1.5">
               {partners.map((p) => {
                 const active = selected === p.id;
                 return (
@@ -277,22 +314,22 @@ export default function NetworkPage() {
                       onClick={() => setPicked(p.id)}
                       aria-current={active}
                       className={cn(
-                        "mb-1 flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-150",
+                        "mb-0.5 flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-all duration-150",
                         active ? "bg-brand-50 ring-1 ring-brand-200" : "hover:bg-slate-50"
                       )}
                     >
                       <Avatar name={p.name} size="sm" color={ps.avatar} />
                       <div className="min-w-0 flex-1">
-                        <p className={cn("truncate text-[13.5px] font-medium", active ? "text-brand-900" : "text-slate-900")}>
+                        <p className={cn("truncate text-[13px] font-medium", active ? "text-brand-900" : "text-slate-900")}>
                           {p.name}
                         </p>
-                        <p className={cn("tnum truncate text-[11.5px] font-medium", p.balance < 0 ? "text-amber-700" : "text-slate-500")}>
+                        <p className={cn("tnum truncate text-[11px] font-medium", p.balance < 0 ? "text-amber-700" : "text-slate-500")}>
                           <Money amount={p.balance} />
                         </p>
                       </div>
                       <span
                         className={cn(
-                          "tnum shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-semibold",
+                          "tnum shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-semibold",
                           active ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-600"
                         )}
                       >
@@ -307,44 +344,52 @@ export default function NetworkPage() {
         </Card>
 
         {/* ------------------------------------------- Partner detail & Agents */}
-        <div className="space-y-6 lg:col-span-8 xl:col-span-9">
+        <div className="space-y-3 lg:col-span-9">
           {current && (
-            <Card className="p-5">
-              <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-                <div className="flex items-center gap-3.5">
-                  <Avatar name={current.name} size="lg" color={ps.avatar} />
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
+            <Card className="overflow-hidden">
+              {/* Identity and the money actions share a row, but the identity
+                  block keeps a 260px floor: below that the buttons drop to
+                  their own line instead of squeezing the name and email into
+                  a wrapped mess. Secondary actions live in the ⋯ menu. */}
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-3.5 py-3">
+                <div className="flex min-w-0 flex-1 basis-[260px] items-center gap-2.5">
+                  <Avatar name={current.name} size="md" color={ps.avatar} />
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 items-center gap-2">
                       <button
                         onClick={() => router.push(`/directory/${current.id}`)}
-                        className="cursor-pointer text-[17px] font-semibold tracking-[-0.015em] text-slate-900 hover:text-brand-700"
+                        className="cursor-pointer truncate text-[15px] font-semibold tracking-[-0.015em] text-slate-900 hover:text-brand-700"
+                        title={current.name}
                       >
                         {current.name}
                       </button>
-                      <Badge className={ps.badge} dot={ps.dot}>
-                        Partner #{current.id}
-                      </Badge>
-                      <Badge
-                        className={
-                          current.is_active
-                            ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
-                            : "bg-rose-50 text-rose-700 ring-rose-600/15"
-                        }
-                        dot={current.is_active ? "bg-emerald-500" : "bg-rose-500"}
-                      >
-                        {current.is_active ? "Active" : "Blocked"}
-                      </Badge>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <Badge className={cn(ps.badge, "whitespace-nowrap")} dot={ps.dot}>
+                          #{current.id}
+                        </Badge>
+                        <Badge
+                          className={cn(
+                            "whitespace-nowrap",
+                            current.is_active
+                              ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                              : "bg-rose-50 text-rose-700 ring-rose-600/15"
+                          )}
+                          dot={current.is_active ? "bg-emerald-500" : "bg-rose-500"}
+                        >
+                          {current.is_active ? "Active" : "Blocked"}
+                        </Badge>
+                      </span>
                     </div>
-                    <p className="mt-0.5 text-[13px] text-slate-500">
+                    <p
+                      className="mt-0.5 truncate text-[12px] text-slate-500"
+                      title={`${current.email} · joined ${formatDate(current.created_at)}`}
+                    >
                       {current.email} · joined {formatDate(current.created_at)}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" variant="secondary" icon={<Icon.Eye width={14} height={14} />} onClick={() => router.push(`/directory/${current.id}`)}>
-                    Profile & MFS
-                  </Button>
+                <div className="flex shrink-0 items-center gap-1.5">
                   {canManageBalance && (
                     <>
                       <Button size="sm" variant="primary" icon={<Icon.Plus width={14} height={14} />} onClick={() => { setMoneyDir("add"); setMoneyTarget(current); }}>
@@ -355,57 +400,53 @@ export default function NetworkPage() {
                       </Button>
                     </>
                   )}
-                  {canUpdateUsers && (
-                    <Button size="sm" variant="subtle" icon={<Icon.Edit width={14} height={14} />} onClick={() => setEditTarget(current)}>
-                      Edit
-                    </Button>
-                  )}
-                  {isAdmin && current.is_active && current.id !== user.id && (
-                    <Button size="sm" variant="ghost" loading={impId === current.id} icon={<Icon.Logout width={14} height={14} />} onClick={() => loginAs(current)}>
-                      Login as
-                    </Button>
-                  )}
+                  <Menu items={partnerMenu(current)} label={`Actions for ${current.name}`} />
                 </div>
               </div>
 
-              <div className="mt-5 grid grid-cols-2 gap-4 border-t border-line-soft pt-4 sm:grid-cols-4">
-                <div>
-                  <p className="text-[11.5px] font-medium text-slate-500">Balance</p>
-                  <p className={cn("tnum mt-0.5 text-[18px] font-semibold", current.balance < 0 ? "text-amber-700" : "text-slate-900")}>
-                    <Money amount={current.balance} />
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11.5px] font-medium text-slate-500">Held</p>
-                  <p className="tnum mt-0.5 text-[18px] font-semibold text-slate-900">
-                    <Money amount={current.held} />
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11.5px] font-medium text-slate-500">Credit limit</p>
-                  <p className="tnum mt-0.5 text-[18px] font-semibold text-slate-900">
-                    <Money amount={current.credit_limit} />
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11.5px] font-medium text-slate-500">Agents</p>
-                  <p className="tnum mt-0.5 text-[18px] font-semibold text-slate-900">
-                    {rawAgents.length} <span className="text-[12px] font-normal text-slate-400">({rawAgents.filter((a) => a.is_active).length} active)</span>
-                  </p>
-                </div>
-              </div>
+              {/* Float figures, on their own band so they read as a set. */}
+              <dl className="grid grid-cols-2 border-t border-line-soft bg-sunken/40 sm:grid-cols-4 sm:divide-x sm:divide-line-soft">
+                {[
+                  {
+                    label: "Balance",
+                    node: <Money amount={current.balance} />,
+                    tone: current.balance < 0 ? "text-amber-700" : "text-slate-900",
+                  },
+                  { label: "Held", node: <Money amount={current.held} />, tone: "text-slate-900" },
+                  { label: "Credit limit", node: <Money amount={current.credit_limit} />, tone: "text-slate-900" },
+                  {
+                    label: "Agents",
+                    node: (
+                      <>
+                        {rawAgents.length}{" "}
+                        <span className="text-[11.5px] font-normal text-slate-400">
+                          ({rawAgents.filter((a) => a.is_active).length} active)
+                        </span>
+                      </>
+                    ),
+                    tone: "text-slate-900",
+                  },
+                ].map((f) => (
+                  <div key={f.label} className="min-w-0 px-3.5 py-2">
+                    <dt className="truncate text-[11px] font-medium text-slate-500">{f.label}</dt>
+                    <dd className={cn("tnum truncate text-[15px] font-semibold leading-tight", f.tone)}>
+                      {f.node}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             </Card>
           )}
 
           <Card>
-            <div className="flex flex-col gap-3 border-b border-line-soft p-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sunken p-1">
+            <div className="flex flex-col gap-2 border-b border-line-soft p-2.5 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sunken p-0.5">
                 {(["all", "active", "disabled"] as const).map((t) => (
                   <button
                     key={t}
                     onClick={() => setStatusTab(t)}
                     className={cn(
-                      "cursor-pointer rounded-md px-3 py-1.5 text-[12.5px] font-medium capitalize transition-all duration-150",
+                      "cursor-pointer rounded-md px-2.5 py-1 text-[12px] font-medium capitalize transition-all duration-150",
                       statusTab === t ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"
                     )}
                   >
@@ -414,19 +455,19 @@ export default function NetworkPage() {
                 ))}
               </div>
               <div className="flex flex-1 flex-wrap items-center gap-2 lg:justify-end">
-                <Select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="w-[150px]">
+                <Select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="w-[140px]">
                   <option value="balance">Sort: Balance</option>
                   <option value="name">Sort: Name</option>
                   <option value="joined">Sort: Newest</option>
                 </Select>
-                <div className="relative flex-1 lg:w-[220px] lg:flex-none">
-                  <Icon.Search width={16} height={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <div className="relative flex-1 lg:w-[200px] lg:flex-none">
+                  <Icon.Search width={15} height={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search agents…"
                     aria-label="Search agents"
-                    className="h-9.5 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
+                    className="h-8 w-full rounded-lg border border-line bg-white pl-8 pr-2.5 text-[12.5px] text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
                   />
                 </div>
               </div>
@@ -439,9 +480,9 @@ export default function NetworkPage() {
                 body="Pick a partner on the left to see who reports to them."
               />
             ) : loadingAgents ? (
-              <div className="space-y-3 p-5">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <Skeleton key={i} className="h-12 w-full" />
+              <div className="space-y-2 p-3.5">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-9 w-full" />
                 ))}
               </div>
             ) : agents.length === 0 ? (
@@ -456,16 +497,17 @@ export default function NetworkPage() {
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[780px] border-collapse text-left">
+                {/* Held rides along under Balance and Joined drops out below xl,
+                    so the agent name never gets scrolled out of view. */}
+                <table className="w-full min-w-[600px] border-collapse text-left">
                   <thead>
-                    <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-                      <th className="px-5 py-2.5">Agent</th>
-                      <th className="px-5 py-2.5 text-right">Balance</th>
-                      <th className="px-5 py-2.5 text-right">Held</th>
-                      <th className="px-5 py-2.5 text-right">Volume</th>
-                      <th className="px-5 py-2.5">Status</th>
-                      <th className="px-5 py-2.5">Joined</th>
-                      <th className="px-5 py-2.5 text-right">Actions</th>
+                    <tr className="border-b border-line-soft bg-sunken/40 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+                      <th className="px-4 py-2">Agent</th>
+                      <th className="px-4 py-2 text-right">Balance</th>
+                      <th className="px-4 py-2 text-right">Volume</th>
+                      <th className="px-4 py-2">Status</th>
+                      <th className="hidden px-4 py-2 xl:table-cell">Joined</th>
+                      <th className="px-4 py-2 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line-soft">
@@ -474,38 +516,38 @@ export default function NetworkPage() {
                       const vol = stats.volume[a.id] ?? 0;
                       return (
                         <tr key={a.id} className="transition-colors hover:bg-slate-50/70">
-                          <td className="px-5 py-3">
-                            <button onClick={() => router.push(`/directory/${a.id}`)} className="flex cursor-pointer items-center gap-3 text-left">
-                              <Avatar name={a.name} size="sm" color={as.avatar} />
+                          <td className="px-4 py-2">
+                            <button onClick={() => router.push(`/directory/${a.id}`)} className="flex w-full cursor-pointer items-center gap-2.5 text-left">
+                              <Avatar name={a.name} size="xs" color={as.avatar} />
                               <div className="min-w-0">
-                                <p className="flex items-center gap-2 truncate text-[13.5px] font-medium text-slate-900 hover:text-brand-700">
+                                <p className="flex items-center gap-1.5 truncate text-[13px] font-medium text-slate-900 hover:text-brand-700">
                                   {a.name}
                                   {pendingCount > 0 && (
-                                    <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700">
+                                    <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-semibold text-amber-700">
                                       {pendingCount} pending
                                     </span>
                                   )}
                                 </p>
-                                <p className="truncate text-[12px] text-slate-500">{a.email}</p>
+                                <p className="truncate text-[11.5px] text-slate-500">{a.email}</p>
                               </div>
                             </button>
                           </td>
-                          <td className="px-5 py-3 text-right">
-                            <span className={cn("tnum font-semibold", a.balance < 0 ? "text-amber-700" : "text-slate-900")}>
+                          <td className="px-4 py-2 text-right">
+                            <span className={cn("tnum block text-[13px] font-semibold", a.balance < 0 ? "text-amber-700" : "text-slate-900")}>
                               <Money amount={a.balance} />
                             </span>
+                            {a.held > 0 && (
+                              <span className="tnum block text-[11px] text-slate-400">
+                                <Money amount={a.held} /> held
+                              </span>
+                            )}
                           </td>
-                          <td className="px-5 py-3 text-right">
-                            <span className="tnum text-[13px] text-slate-500">
-                              <Money amount={a.held} />
-                            </span>
-                          </td>
-                          <td className="px-5 py-3 text-right">
-                            <span className="tnum text-[13px] text-slate-600">
+                          <td className="px-4 py-2 text-right">
+                            <span className="tnum text-[12.5px] text-slate-600">
                               <Money amount={vol} />
                             </span>
                           </td>
-                          <td className="px-5 py-3">
+                          <td className="px-4 py-2">
                             <Badge
                               className={
                                 a.is_active
@@ -517,10 +559,10 @@ export default function NetworkPage() {
                               {a.is_active ? "Active" : "Disabled"}
                             </Badge>
                           </td>
-                          <td className="px-5 py-3 text-[12.5px] text-slate-500">
+                          <td className="hidden px-4 py-2 text-[12px] text-slate-500 xl:table-cell">
                             {formatDate(a.created_at)}
                           </td>
-                          <td className="px-5 py-3 text-right">
+                          <td className="px-4 py-2 text-right">
                             <Menu items={rowMenu(a)} label={`Actions for ${a.name}`} />
                           </td>
                         </tr>

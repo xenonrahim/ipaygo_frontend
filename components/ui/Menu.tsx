@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icons";
 import { cn } from "@/lib/cn";
@@ -13,8 +13,15 @@ export interface MenuItem {
   disabled?: boolean;
 }
 
+const MENU_WIDTH = 200;
+const GAP = 6;
+const EDGE = 8;
+
 /** A lightweight dropdown action menu, rendered in a portal and anchored
- *  to its trigger, closing on outside click, Escape or scroll. */
+ *  to its trigger, closing on outside click, Escape or scroll. It opens
+ *  below the trigger, flips above when the viewport has no room there, and
+ *  scrolls inside itself if it fits neither way — so the last item is always
+ *  reachable on a row near the bottom of the screen. */
 export function Menu({
   items,
   label = "Actions",
@@ -23,17 +30,59 @@ export function Menu({
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const id = useId();
 
+  // A first guess, so the menu paints in roughly the right place; the
+  // layout effect below corrects it once its real height is known.
   const place = () => {
     const b = btnRef.current?.getBoundingClientRect();
     if (!b) return;
-    const width = 200;
-    setPos({ top: b.bottom + 6, left: Math.max(8, b.right - width) });
+    setPos({
+      top: b.bottom + GAP,
+      left: Math.max(EDGE, b.right - MENU_WIDTH),
+      maxHeight: window.innerHeight - b.bottom - GAP - EDGE,
+    });
   };
+
+  // Measure the menu and decide which side of the trigger it belongs on.
+  const reposition = useCallback(() => {
+    const b = btnRef.current?.getBoundingClientRect();
+    const m = menuRef.current;
+    if (!b || !m) return;
+
+    const vh = window.innerHeight;
+    const vw = window.innerWidth;
+    const height = m.scrollHeight;
+    const below = vh - b.bottom - GAP - EDGE;
+    const above = b.top - GAP - EDGE;
+
+    let top: number;
+    let maxHeight: number;
+    if (height <= below) {
+      top = b.bottom + GAP;          // the usual case: hangs below
+      maxHeight = below;
+    } else if (height <= above) {
+      top = b.top - GAP - height;    // no room below, so flip above
+      maxHeight = above;
+    } else {
+      // Too tall either way: take the roomier side and scroll inside.
+      maxHeight = Math.max(below, above);
+      top = below >= above ? b.bottom + GAP : EDGE;
+    }
+
+    setPos({
+      top: Math.max(EDGE, Math.min(top, vh - Math.min(height, maxHeight) - EDGE)),
+      left: Math.max(EDGE, Math.min(b.right - MENU_WIDTH, vw - MENU_WIDTH - EDGE)),
+      maxHeight,
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (open) reposition();
+  }, [open, reposition]);
 
   const toggle = () => {
     if (!open) place();
@@ -87,8 +136,14 @@ export function Menu({
             ref={menuRef}
             role="menu"
             id={id}
-            style={{ position: "fixed", top: pos.top, left: pos.left, width: 200 }}
-            className="z-50 animate-pop-in overflow-hidden rounded-xl border border-line bg-white p-1 shadow-pop"
+            style={{
+              position: "fixed",
+              top: pos.top,
+              left: pos.left,
+              width: MENU_WIDTH,
+              maxHeight: pos.maxHeight,
+            }}
+            className="z-50 animate-pop-in overflow-y-auto overscroll-contain rounded-xl border border-line bg-white p-1 shadow-pop"
           >
             {items.map((it, i) =>
               it === "divider" ? (

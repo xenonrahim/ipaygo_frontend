@@ -61,7 +61,7 @@ export function Pagination({
 }) {
   if (total === 0) return null;
   return (
-    <div className="flex flex-col items-center justify-between gap-3 border-t border-line-soft px-5 py-3 sm:flex-row">
+    <div className="flex flex-col items-center justify-between gap-2 border-t border-line-soft px-3.5 py-2 sm:flex-row">
       <p className="text-[12.5px] text-slate-500">
         <span className="font-medium text-slate-900">{from}</span>–
         <span className="font-medium text-slate-900">{to}</span> of{" "}

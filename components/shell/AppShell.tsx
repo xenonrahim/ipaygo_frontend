@@ -20,7 +20,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <ImpersonationBar />
         <Topbar />
-        <main className="flex-1 px-4 py-5 sm:px-6 lg:px-7">
+        <main className="flex-1 px-4 py-4 sm:px-5 lg:px-6">
           <div
             className="mx-auto w-full max-w-[1280px]"
             style={{ animation: "var(--animate-fade-in)" }}

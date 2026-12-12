@@ -52,16 +52,16 @@ export function CardHeader({
   return (
     <div
       className={cn(
-        "flex items-start justify-between gap-3 border-b border-line-soft px-4 py-3",
+        "flex items-start justify-between gap-3 border-b border-line-soft px-3.5 py-2.5",
         className
       )}
     >
       <div className="min-w-0">
-        <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-slate-900">
+        <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-slate-900">
           {title}
         </h3>
         {subtitle && (
-          <p className="mt-0.5 text-[12px] leading-4.5 text-slate-500">{subtitle}</p>
+          <p className="mt-0.5 text-[11.5px] leading-4 text-slate-500">{subtitle}</p>
         )}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -537,17 +537,17 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+    <div className="flex flex-col items-center justify-center px-6 py-9 text-center">
       {icon && (
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+        <div className="mb-2.5 flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
           {icon}
         </div>
       )}
-      <p className="text-[14px] font-medium text-slate-800">{title}</p>
+      <p className="text-[13.5px] font-medium text-slate-800">{title}</p>
       {body && (
-        <p className="mt-1 max-w-xs text-[13px] leading-5 text-slate-500">{body}</p>
+        <p className="mt-1 max-w-xs text-[12.5px] leading-[1.45] text-slate-500">{body}</p>
       )}
-      {action && <div className="mt-4">{action}</div>}
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }
@@ -575,25 +575,23 @@ export function StatCard({
     amber: "bg-amber-50 text-amber-600",
   };
   return (
-    <Card className="px-4 py-3.5 transition-shadow duration-200 hover:shadow-pop">
-      <div className="flex items-start justify-between gap-2.5">
-        <div className="min-w-0">
-          <p className="text-[12px] font-medium text-slate-500">{label}</p>
-          <p className="tnum mt-1 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-slate-900">
-            {value}
-          </p>
-        </div>
+    <Card className="px-3 py-2.5 transition-shadow duration-200 hover:shadow-pop">
+      <div className="flex items-center justify-between gap-2">
+        <p className="truncate text-[11.5px] font-medium text-slate-500">{label}</p>
         <span
           className={cn(
-            "flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg",
+            "flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
             tones[tone]
           )}
         >
           {icon}
         </span>
       </div>
+      <p className="tnum mt-0.5 text-[17px] font-semibold leading-tight tracking-[-0.02em] text-slate-900">
+        {value}
+      </p>
       {footnote && (
-        <p className="mt-2 truncate text-[11.5px] text-slate-400">{footnote}</p>
+        <p className="mt-0.5 truncate text-[11px] text-slate-400">{footnote}</p>
       )}
     </Card>
   );
@@ -615,7 +613,7 @@ export function PageHeader({
   back?: { label: string; onClick: () => void };
 }) {
   return (
-    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
       <div>
         {back && (
           <button
@@ -629,12 +627,12 @@ export function PageHeader({
         )}
         <div className="flex items-center gap-2.5">
           {icon && (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-200/70">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-200/70">
               {icon}
             </span>
           )}
           <div>
-            <h1 className="text-[19px] font-semibold tracking-[-0.02em] text-slate-900">
+            <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900">
               {title}
             </h1>
             {description && (
