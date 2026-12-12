@@ -35,21 +35,34 @@ const KIND_LABEL: Record<TxnKind, string> = {
   deposit: "Deposit",
   withdrawal: "Withdrawal",
   adjustment: "Adjustment",
+  transfer: "Transfer",
   reversal: "Reversal",
 };
 
-const STATUS_STYLE: Record<TxnStatus, { cls: string; dot: string; label: string }> = {
+type StatusStyle = { cls: string; dot: string; label: string };
+
+const STATUS_STYLE: Record<TxnStatus, StatusStyle> = {
+  draft: { cls: "bg-slate-50 text-slate-600 ring-slate-400/20", dot: "bg-slate-300", label: "Draft" },
   pending: { cls: "bg-amber-50 text-amber-700 ring-amber-600/15", dot: "bg-amber-500", label: "Pending" },
   completed: { cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/15", dot: "bg-emerald-500", label: "Completed" },
   failed: { cls: "bg-rose-50 text-rose-700 ring-rose-600/15", dot: "bg-rose-500", label: "Rejected" },
+  cancelled: { cls: "bg-slate-100 text-slate-500 ring-slate-500/15", dot: "bg-slate-400", label: "Cancelled" },
   reversed: { cls: "bg-slate-100 text-slate-600 ring-slate-500/15", dot: "bg-slate-400", label: "Reversed" },
+};
+
+const UNKNOWN_STATUS: StatusStyle = {
+  cls: "bg-slate-100 text-slate-600 ring-slate-500/15",
+  dot: "bg-slate-400",
+  label: "Unknown",
 };
 
 const STATUS_TABS: { value: TxnStatus | ""; label: string }[] = [
   { value: "", label: "All" },
+  { value: "draft", label: "Drafts" },
   { value: "pending", label: "Pending" },
   { value: "completed", label: "Completed" },
   { value: "failed", label: "Rejected" },
+  { value: "cancelled", label: "Cancelled" },
   { value: "reversed", label: "Reversed" },
 ];
 
@@ -419,8 +432,8 @@ export default function TransactionsPage() {
               <tbody className="divide-y divide-line-soft">
                 {pg.slice.map((t) => {
                   const s = roleStyle(t.user_role);
-                  const st = STATUS_STYLE[t.status];
-                  const dimmed = t.status === "failed" || t.status === "reversed";
+                  const st = STATUS_STYLE[t.status] ?? { ...UNKNOWN_STATUS, label: t.status };
+                  const dimmed = t.status === "failed" || t.status === "reversed" || t.status === "cancelled";
                   const canReverse = canReview && t.status === "completed" && t.kind !== "reversal" && !t.mirror_of;
                   return (
                     <tr key={t.id} className={cn("group transition-colors hover:bg-slate-50/80", dimmed && "opacity-70")}>
@@ -463,7 +476,7 @@ export default function TransactionsPage() {
                         <div className="flex items-center gap-2 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-800">
                             <span className={cn("h-1.5 w-1.5 rounded-full", t.type === "credit" ? "bg-emerald-500" : "bg-amber-500")} />
-                            {KIND_LABEL[t.kind]}
+                            {KIND_LABEL[t.kind] ?? t.kind}
                           </span>
                           <span
                             className={cn(

@@ -25,8 +25,8 @@ export interface LoginResponse {
   permissions: string[];
 }
 
-export type TxnKind = "deposit" | "withdrawal" | "adjustment" | "reversal";
-export type TxnStatus = "pending" | "completed" | "failed" | "reversed";
+export type TxnKind = "deposit" | "withdrawal" | "adjustment" | "transfer" | "reversal";
+export type TxnStatus = "draft" | "pending" | "completed" | "failed" | "cancelled" | "reversed";
 export type MFSProvider = "bkash" | "nagad" | "rocket";
 export type MFSType = "p2p" | "p2c" | "p2a";
 
@@ -130,7 +130,15 @@ export interface BalanceTransaction {
   balance_after: number;
   held_after: number;
   note: string;
+  /** The reviewer's own note, kept apart from the requester's `note`. */
+  review_note?: string;
+  /** Amount the account actually gains or gives up, charge included. */
+  net_amount?: number;
   reversal_of?: number | null;
+  /** The other leg of a transfer. */
+  linked_id?: number | null;
+  submitted_at?: string | null;
+  settled_at?: string | null;
   requested_by?: number | null;
   requested_by_name?: string | null;
   created_by?: number | null;
@@ -163,13 +171,60 @@ export interface MoveInput {
   mfs_type?: MFSType;
   note?: string;
   mfs_number?: string;
+  /** Park the request without moving money or entering the review queue. */
+  draft?: boolean;
+}
+
+/** Fields of a draft that can still be changed before it is submitted. */
+export interface DraftPatch {
+  id: number;
+  amount?: number;
+  method?: string;
+  mfs_type?: MFSType;
+  note?: string;
+  mfs_number?: string;
+}
+
+/** A partner funding, or clawing back from, one of its own agents. */
+export interface TransferInput {
+  /** The agent whose balance changes. */
+  id: number;
+  direction?: "add" | "withdraw";
+  amount: number;
+  note?: string;
+  /** Reviewers only: fund from an account other than their own. */
+  from_id?: number;
 }
 
 export interface TxnFilter {
   limit?: number;
+  offset?: number;
+  /** One status, or several comma-separated. */
   status?: TxnStatus | "";
   kind?: TxnKind | "";
   user_id?: number;
+  created_by?: number;
+  /** Matches reference, note, MFS number or account name. */
+  q?: string;
+  /** YYYY-MM-DD, inclusive. */
+  from?: string;
+  to?: string;
+}
+
+/** Totals for the rows a filter matched. */
+export interface TxnTotals {
+  count: number;
+  credit_amount: number;
+  debit_amount: number;
+  charge_total: number;
+  commission_total: number;
+  admin_profit: number;
+}
+
+export interface TxnPage {
+  transactions: BalanceTransaction[];
+  total: number;
+  totals?: TxnTotals;
 }
 
 export interface CreateUserInput {
@@ -178,6 +233,26 @@ export interface CreateUserInput {
   password: string;
   role: UserRole;
   partner_id?: number | null;
+}
+
+/** Builds the ledger query string, leaving out anything unset. */
+function txnQuery(f?: TxnFilter | null | void): string {
+  if (!f) return "";
+  const search = new URLSearchParams();
+  const put = (k: string, v: unknown) => {
+    if (v !== undefined && v !== null && v !== "") search.set(k, String(v));
+  };
+  put("limit", f.limit);
+  put("offset", f.offset);
+  put("status", f.status);
+  put("kind", f.kind);
+  put("user_id", f.user_id);
+  put("created_by", f.created_by);
+  put("q", f.q);
+  put("from", f.from);
+  put("to", f.to);
+  const qs = search.toString();
+  return qs ? `?${qs}` : "";
 }
 
 const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081";
@@ -292,16 +367,8 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Users"],
     }),
-    getTransactions: builder.query<{ transactions: BalanceTransaction[] }, TxnFilter | void>({
-      query: (params) => {
-        const search = new URLSearchParams();
-        if (params?.limit) search.set("limit", String(params.limit));
-        if (params?.status) search.set("status", params.status);
-        if (params?.kind) search.set("kind", params.kind);
-        if (params?.user_id) search.set("user_id", String(params.user_id));
-        const qs = search.toString();
-        return `/api/transactions${qs ? `?${qs}` : ""}`;
-      },
+    getTransactions: builder.query<TxnPage, TxnFilter | void>({
+      query: (params) => `/api/transactions${txnQuery(params)}`,
       providesTags: ["Ledger"],
     }),
     requestDeposit: builder.mutation<TxnResult, MoveInput>({
@@ -320,8 +387,46 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Users", "Ledger"],
     }),
-    approveTransaction: builder.mutation<TxnResult, number>({
-      query: (id) => ({ url: `/api/transactions/${id}/approve`, method: "POST" }),
+    transferBalance: builder.mutation<
+      { user: User; from: User; to: User; transaction: BalanceTransaction },
+      TransferInput
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/users/${id}/transfer`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Users", "Ledger"],
+    }),
+    updateDraft: builder.mutation<TxnResult, DraftPatch>({
+      query: ({ id, ...body }) => ({
+        url: `/api/transactions/${id}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Ledger"],
+    }),
+    submitDraft: builder.mutation<TxnResult, number>({
+      query: (id) => ({ url: `/api/transactions/${id}/submit`, method: "POST" }),
+      invalidatesTags: ["Users", "Ledger"],
+    }),
+    deleteDraft: builder.mutation<{ deleted: number }, number>({
+      query: (id) => ({ url: `/api/transactions/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Ledger"],
+    }),
+    cancelTransaction: builder.mutation<TxnResult, { id: number; reason?: string }>({
+      query: ({ id, reason }) => ({
+        url: `/api/transactions/${id}/cancel`,
+        method: "POST",
+        body: { reason },
+      }),
+      invalidatesTags: ["Users", "Ledger"],
+    }),
+    approveTransaction: builder.mutation<TxnResult, number | { id: number; note?: string }>({
+      query: (arg) => {
+        const { id, note } = typeof arg === "number" ? { id: arg, note: undefined } : arg;
+        return { url: `/api/transactions/${id}/approve`, method: "POST", body: { note } };
+      },
       invalidatesTags: ["Users", "Ledger"],
     }),
     rejectTransaction: builder.mutation<TxnResult, { id: number; reason?: string }>({
@@ -340,8 +445,11 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Users", "Ledger"],
     }),
-    getUserTransactions: builder.query<{ transactions: BalanceTransaction[] }, number>({
-      query: (id) => `/api/users/${id}/transactions`,
+    getUserTransactions: builder.query<TxnPage, number | ({ id: number } & TxnFilter)>({
+      query: (arg) => {
+        const { id, ...filter } = typeof arg === "number" ? { id: arg } : arg;
+        return `/api/users/${id}/transactions${txnQuery(filter)}`;
+      },
       providesTags: ["Ledger"],
     }),
     getMFSProviders: builder.query<{ providers: MFSProviderSetting[] }, void>({
@@ -578,6 +686,11 @@ export const {
   useLazyLookupMFSQuery,
   useRequestDepositMutation,
   useRequestWithdrawalMutation,
+  useTransferBalanceMutation,
+  useUpdateDraftMutation,
+  useSubmitDraftMutation,
+  useDeleteDraftMutation,
+  useCancelTransactionMutation,
   useApproveTransactionMutation,
   useRejectTransactionMutation,
   useReverseTransactionMutation,

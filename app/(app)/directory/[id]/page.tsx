@@ -34,10 +34,13 @@ const KIND_LABEL: Record<string, string> = {
   deposit: "Deposit",
   withdrawal: "Withdrawal",
   adjustment: "Adjustment",
+  transfer: "Transfer",
   reversal: "Reversal",
 };
 
 const STATUS_CLS: Record<string, string> = {
+  draft: "bg-slate-50 text-slate-600 ring-slate-400/20",
+  cancelled: "bg-slate-100 text-slate-500 ring-slate-500/15",
   pending: "bg-amber-50 text-amber-700 ring-amber-600/15",
   completed: "bg-emerald-50 text-emerald-700 ring-emerald-600/15",
   failed: "bg-rose-50 text-rose-700 ring-rose-600/15",
