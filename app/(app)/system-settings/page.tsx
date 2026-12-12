@@ -36,6 +36,7 @@ export default function SystemSettingsPage() {
       <PageHeader
         title="System Settings"
         description="License, environment and platform-wide switches."
+        icon={<Icon.Settings width={20} height={20} />}
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">

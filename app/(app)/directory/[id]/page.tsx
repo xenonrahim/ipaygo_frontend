@@ -26,6 +26,8 @@ import {
   StatCard,
 } from "@/components/ui/primitives";
 import { Money } from "@/components/ui/preview";
+import { MfsAccountsCard } from "@/components/ui/MfsAccountsCard";
+import { UserChargesCard } from "@/components/ui/UserChargesCard";
 import { cn, formatDate, roleStyle, timeAgo } from "@/lib/cn";
 
 const KIND_LABEL: Record<string, string> = {
@@ -130,6 +132,7 @@ export default function ProfilePage() {
       <PageHeader
         title={account.name}
         description={`${s.label} account · joined ${formatDate(account.created_at)}`}
+        icon={<Icon.User width={20} height={20} />}
         back={{ label: "Directory", onClick: () => router.push("/directory") }}
       />
 
@@ -182,6 +185,14 @@ export default function ProfilePage() {
         <StatCard label="Credit limit" value={<Money amount={account.credit_limit} />} icon={<Icon.Shield width={18} height={18} />} tone="violet" footnote="overdue allowance" />
         <StatCard label="Available" value={<Money amount={available} />} icon={<Icon.Trend width={18} height={18} />} tone="sky" footnote="balance + credit" />
       </div>
+
+      {/* Charges & Commissions */}
+      <UserChargesCard account={account} canEdit={canManageBalance || canUpdate} />
+
+      {/* MFS Cash Points (agents & partners) */}
+      {(account.role === "agent" || account.role === "partner") && (
+        <MfsAccountsCard userId={account.id} canManage={canUpdate || isSelf} />
+      )}
 
       {/* Ledger */}
       <Card>

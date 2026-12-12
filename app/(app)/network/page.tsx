@@ -1,29 +1,72 @@
 "use client";
 
-import { useState } from "react";
-import { usePermissions } from "@/store/hooks";
-import { useGetPartnerAgentsQuery, useGetUsersQuery } from "@/store/apiSlice";
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
+import { notify, pushToast } from "@/store/uiSlice";
+import { startImpersonation, type User } from "@/store/authSlice";
+import {
+  useGetPartnerAgentsQuery,
+  useGetTransactionsQuery,
+  useGetUsersQuery,
+  useImpersonateMutation,
+  useUpdateUserStatusMutation,
+} from "@/store/apiSlice";
+import { MoneyDrawer } from "../directory/MoneyDrawer";
+import { EditAccountDrawer } from "../directory/EditAccountDrawer";
+import { CreateAccountDrawer } from "../directory/CreateAccountDrawer";
+import { UserRatesModal } from "@/components/ui/UserRatesModal";
 import { Icon } from "@/components/ui/Icons";
+import { Menu, type MenuItem } from "@/components/ui/Menu";
 import {
   Avatar,
   Badge,
+  Button,
   Card,
   CardHeader,
   EmptyState,
   PageHeader,
+  Select,
   Skeleton,
+  StatCard,
 } from "@/components/ui/primitives";
+import { Money } from "@/components/ui/preview";
+import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { cn, formatDate, roleStyle } from "@/lib/cn";
 
+type StatusTab = "all" | "active" | "disabled";
+type SortKey = "balance" | "name" | "joined";
+
 export default function NetworkPage() {
-  const { user } = usePermissions();
+  const router = useRouter();
+  const dispatch = useAppDispatch();
+  const { user, has, canCreateUsers, canUpdateUsers } = usePermissions();
+  const canReadTxns = has("transactions:read");
+  const canManageBalance = useAppSelector((st) => st.auth.permissions.includes("balance:manage"));
+  const isAdmin = user?.role === "admin";
+
   const [picked, setPicked] = useState<number | null>(null);
+  const [query, setQuery] = useState("");
+  const [statusTab, setStatusTab] = useState<StatusTab>("all");
+  const [sortKey, setSortKey] = useState<SortKey>("balance");
+  const [impId, setImpId] = useState<number | null>(null);
+  const [pendingId, setPendingId] = useState<number | null>(null);
+  const [moneyTarget, setMoneyTarget] = useState<User | null>(null);
+  const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
+  const [editTarget, setEditTarget] = useState<User | null>(null);
+  const [ratesTarget, setRatesTarget] = useState<User | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const { data: partnersData, isLoading } = useGetUsersQuery({ role: "partner" });
-  const partners = partnersData?.users ?? [];
+  const { data: allAgentsData } = useGetUsersQuery({ role: "agent" });
+  const { data: txnData } = useGetTransactionsQuery({ limit: 500 }, { skip: !canReadTxns });
+  const [impersonate] = useImpersonateMutation();
+  const [updateStatus] = useUpdateUserStatusMutation();
 
-  // Derived, not stored: the first partner is selected until one is picked,
-  // and a pick that no longer exists falls back to the first.
+  const partners = useMemo(() => partnersData?.users ?? [], [partnersData]);
+  const allAgents = useMemo(() => allAgentsData?.users ?? [], [allAgentsData]);
+  const txns = useMemo(() => txnData?.transactions ?? [], [txnData]);
+
   const selected =
     picked !== null && partners.some((p) => p.id === picked)
       ? picked
@@ -34,26 +77,184 @@ export default function NetworkPage() {
     { skip: !selected }
   );
 
+  const rawAgents = useMemo(() => agentsData?.agents ?? [], [agentsData]);
+
+  const stats = useMemo(() => {
+    const byStatus: Record<number, Record<string, number>> = {};
+    const volume: Record<number, number> = {};
+    for (const t of txns) {
+      (byStatus[t.user_id] ??= {})[t.status] = (byStatus[t.user_id]?.[t.status] ?? 0) + 1;
+      if (t.status === "completed") volume[t.user_id] = (volume[t.user_id] ?? 0) + t.amount;
+    }
+    return { byStatus, volume };
+  }, [txns]);
+
+  const agents = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let list = rawAgents.filter((a) => {
+      if (statusTab === "active" && !a.is_active) return false;
+      if (statusTab === "disabled" && a.is_active) return false;
+      if (q && !a.name.toLowerCase().includes(q) && !a.email.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    list = [...list].sort((a, b) => {
+      switch (sortKey) {
+        case "name":
+          return a.name.localeCompare(b.name);
+        case "joined":
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        default:
+          return b.balance - a.balance;
+      }
+    });
+    return list;
+  }, [rawAgents, query, statusTab, sortKey]);
+
+  const pg = usePagination(agents, 8);
+
   if (!user) return null;
 
-  const agents = agentsData?.agents ?? [];
-  const current = partners.find((p) => p.id === selected);
+  const current = partners.find((p) => p.id === selected) ?? null;
   const ps = roleStyle("partner");
+  const as = roleStyle("agent");
+
+  const activePartners = partners.filter((p) => p.is_active).length;
+  const partnerBalance = partners.reduce((s, p) => s + p.balance, 0);
+  const activeAgents = allAgents.filter((a) => a.is_active).length;
+  const agentBalance = allAgents.reduce((s, a) => s + a.balance, 0);
+
+  const loginAs = async (target: User) => {
+    setImpId(target.id);
+    try {
+      const session = await impersonate(target.id).unwrap();
+      dispatch(startImpersonation(session));
+      dispatch(
+        pushToast({
+          tone: "info",
+          title: `Signed in as ${target.name}`,
+          body: `Viewing the console as this ${target.role}.`,
+        })
+      );
+      router.push("/overview");
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      dispatch(pushToast({ tone: "danger", title: "Could not sign in", body: e?.data?.error ?? "Rejected." }));
+    } finally {
+      setImpId(null);
+    }
+  };
+
+  const toggleStatus = async (target: User) => {
+    const next = !target.is_active;
+    setPendingId(target.id);
+    try {
+      await updateStatus({ id: target.id, is_active: next }).unwrap();
+      dispatch(
+        pushToast({
+          tone: next ? "success" : "warning",
+          title: next ? "Account enabled" : "Account blocked",
+          body: `${target.name} ${next ? "can sign in again." : "can no longer sign in."}`,
+        })
+      );
+      dispatch(notify({ tone: next ? "success" : "warning", title: next ? `${target.name} enabled` : `${target.name} blocked` }));
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      dispatch(pushToast({ tone: "danger", title: "Update failed", body: e?.data?.error ?? "Rejected." }));
+    } finally {
+      setPendingId(null);
+    }
+  };
+
+  const rowMenu = (a: User): (MenuItem | "divider")[] => {
+    const items: (MenuItem | "divider")[] = [
+      { label: "View profile & MFS", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${a.id}`) },
+      { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(a) },
+    ];
+    if (canManageBalance) {
+      items.push(
+        { label: "Add money", icon: <Icon.Plus width={15} height={15} />, onClick: () => { setMoneyDir("add"); setMoneyTarget(a); } },
+        { label: "Withdraw", icon: <Icon.ArrowDown width={15} height={15} />, onClick: () => { setMoneyDir("withdraw"); setMoneyTarget(a); } }
+      );
+    }
+    if (canUpdateUsers) {
+      items.push({ label: "Edit profile", icon: <Icon.Edit width={15} height={15} />, onClick: () => setEditTarget(a) });
+    }
+    if (isAdmin && a.is_active && a.id !== user.id) {
+      items.push({ label: "Login as", icon: <Icon.Logout width={15} height={15} />, onClick: () => loginAs(a), disabled: impId === a.id });
+    }
+    if (canUpdateUsers && a.id !== user.id) {
+      items.push("divider", {
+        label: a.is_active ? "Block account" : "Unblock account",
+        icon: <Icon.Power width={15} height={15} />,
+        tone: a.is_active ? "danger" : "default",
+        onClick: () => toggleStatus(a),
+        disabled: pendingId === a.id,
+      });
+    }
+    return items;
+  };
 
   return (
     <>
       <PageHeader
         title="Partner network"
-        description="Every partner and the agents operating beneath them."
+        description="Partners, their MFS cash-point agents, and mirrored float balances."
+        icon={<Icon.Hierarchy width={20} height={20} />}
+        action={
+          canCreateUsers ? (
+            <Button variant="primary" icon={<Icon.Plus width={16} height={16} />} onClick={() => setCreateOpen(true)}>
+              {user.role === "partner" ? "Create agent" : "New account"}
+            </Button>
+          ) : undefined
+        }
       />
+
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {isLoading ? (
+          Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i} className="p-5">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="mt-3 h-7 w-16" />
+            </Card>
+          ))
+        ) : (
+          <>
+            <StatCard
+              label="Total partners"
+              value={partners.length}
+              icon={<Icon.Hierarchy width={18} height={18} />}
+              tone="brand"
+              footnote={`${activePartners} active · ${partners.length - activePartners} disabled`}
+            />
+            <StatCard
+              label="Partner float"
+              value={<Money amount={partnerBalance} />}
+              icon={<Icon.Card width={18} height={18} />}
+              tone={partnerBalance < 0 ? "amber" : "emerald"}
+              footnote="combined partner balance"
+            />
+            <StatCard
+              label="Total agents"
+              value={allAgents.length}
+              icon={<Icon.Users width={18} height={18} />}
+              tone="violet"
+              footnote={`${activeAgents} active · ${allAgents.length - activeAgents} disabled`}
+            />
+            <StatCard
+              label="Agent float"
+              value={<Money amount={agentBalance} />}
+              icon={<Icon.Trend width={18} height={18} />}
+              tone={agentBalance < 0 ? "amber" : "sky"}
+              footnote="combined agent balance"
+            />
+          </>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* ------------------------------------------- Partner list */}
         <Card className="lg:col-span-4 xl:col-span-3">
-          <CardHeader
-            title="Partners"
-            subtitle={`${partners.length} total`}
-          />
+          <CardHeader title="Partners" subtitle={`${partners.length} total`} />
           {isLoading ? (
             <div className="space-y-2.5 p-4">
               {Array.from({ length: 4 }).map((_, i) => (
@@ -77,31 +278,22 @@ export default function NetworkPage() {
                       aria-current={active}
                       className={cn(
                         "mb-1 flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-150",
-                        active
-                          ? "bg-brand-50 ring-1 ring-brand-200"
-                          : "hover:bg-slate-50"
+                        active ? "bg-brand-50 ring-1 ring-brand-200" : "hover:bg-slate-50"
                       )}
                     >
                       <Avatar name={p.name} size="sm" color={ps.avatar} />
                       <div className="min-w-0 flex-1">
-                        <p
-                          className={cn(
-                            "truncate text-[13.5px] font-medium",
-                            active ? "text-brand-900" : "text-slate-900"
-                          )}
-                        >
+                        <p className={cn("truncate text-[13.5px] font-medium", active ? "text-brand-900" : "text-slate-900")}>
                           {p.name}
                         </p>
-                        <p className="truncate text-[11.5px] text-slate-500">
-                          {p.email}
+                        <p className={cn("tnum truncate text-[11.5px] font-medium", p.balance < 0 ? "text-amber-700" : "text-slate-500")}>
+                          <Money amount={p.balance} />
                         </p>
                       </div>
                       <span
                         className={cn(
                           "tnum shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-semibold",
-                          active
-                            ? "bg-brand-600 text-white"
-                            : "bg-slate-100 text-slate-600"
+                          active ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-600"
                         )}
                       >
                         {p.agent_count}
@@ -114,20 +306,33 @@ export default function NetworkPage() {
           )}
         </Card>
 
-        {/* ------------------------------------------- Agent detail */}
+        {/* ------------------------------------------- Partner detail & Agents */}
         <div className="space-y-6 lg:col-span-8 xl:col-span-9">
           {current && (
             <Card className="p-5">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
                 <div className="flex items-center gap-3.5">
                   <Avatar name={current.name} size="lg" color={ps.avatar} />
                   <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-slate-900">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => router.push(`/directory/${current.id}`)}
+                        className="cursor-pointer text-[17px] font-semibold tracking-[-0.015em] text-slate-900 hover:text-brand-700"
+                      >
                         {current.name}
-                      </h2>
+                      </button>
                       <Badge className={ps.badge} dot={ps.dot}>
                         Partner #{current.id}
+                      </Badge>
+                      <Badge
+                        className={
+                          current.is_active
+                            ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                            : "bg-rose-50 text-rose-700 ring-rose-600/15"
+                        }
+                        dot={current.is_active ? "bg-emerald-500" : "bg-rose-500"}
+                      >
+                        {current.is_active ? "Active" : "Blocked"}
                       </Badge>
                     </div>
                     <p className="mt-0.5 text-[13px] text-slate-500">
@@ -136,41 +341,97 @@ export default function NetworkPage() {
                   </div>
                 </div>
 
-                <div className="flex gap-6 sm:gap-8">
-                  {[
-                    { label: "Agents", value: current.agent_count },
-                    {
-                      label: "Active",
-                      value: agents.filter((a) => a.is_active).length,
-                    },
-                    {
-                      label: "Disabled",
-                      value: agents.filter((a) => !a.is_active).length,
-                    },
-                  ].map((m) => (
-                    <div key={m.label}>
-                      <p className="tnum text-[22px] font-semibold leading-none tracking-[-0.02em] text-slate-900">
-                        {m.value}
-                      </p>
-                      <p className="mt-1 text-[11.5px] font-medium text-slate-500">
-                        {m.label}
-                      </p>
-                    </div>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="secondary" icon={<Icon.Eye width={14} height={14} />} onClick={() => router.push(`/directory/${current.id}`)}>
+                    Profile & MFS
+                  </Button>
+                  {canManageBalance && (
+                    <>
+                      <Button size="sm" variant="primary" icon={<Icon.Plus width={14} height={14} />} onClick={() => { setMoneyDir("add"); setMoneyTarget(current); }}>
+                        Add money
+                      </Button>
+                      <Button size="sm" variant="secondary" icon={<Icon.ArrowDown width={14} height={14} />} onClick={() => { setMoneyDir("withdraw"); setMoneyTarget(current); }}>
+                        Withdraw
+                      </Button>
+                    </>
+                  )}
+                  {canUpdateUsers && (
+                    <Button size="sm" variant="subtle" icon={<Icon.Edit width={14} height={14} />} onClick={() => setEditTarget(current)}>
+                      Edit
+                    </Button>
+                  )}
+                  {isAdmin && current.is_active && current.id !== user.id && (
+                    <Button size="sm" variant="ghost" loading={impId === current.id} icon={<Icon.Logout width={14} height={14} />} onClick={() => loginAs(current)}>
+                      Login as
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-5 grid grid-cols-2 gap-4 border-t border-line-soft pt-4 sm:grid-cols-4">
+                <div>
+                  <p className="text-[11.5px] font-medium text-slate-500">Balance</p>
+                  <p className={cn("tnum mt-0.5 text-[18px] font-semibold", current.balance < 0 ? "text-amber-700" : "text-slate-900")}>
+                    <Money amount={current.balance} />
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11.5px] font-medium text-slate-500">Held</p>
+                  <p className="tnum mt-0.5 text-[18px] font-semibold text-slate-900">
+                    <Money amount={current.held} />
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11.5px] font-medium text-slate-500">Credit limit</p>
+                  <p className="tnum mt-0.5 text-[18px] font-semibold text-slate-900">
+                    <Money amount={current.credit_limit} />
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11.5px] font-medium text-slate-500">Agents</p>
+                  <p className="tnum mt-0.5 text-[18px] font-semibold text-slate-900">
+                    {rawAgents.length} <span className="text-[12px] font-normal text-slate-400">({rawAgents.filter((a) => a.is_active).length} active)</span>
+                  </p>
                 </div>
               </div>
             </Card>
           )}
 
           <Card>
-            <CardHeader
-              title="Agents"
-              subtitle={
-                current
-                  ? `Accounts reporting to ${current.name}`
-                  : "Select a partner to inspect its agents"
-              }
-            />
+            <div className="flex flex-col gap-3 border-b border-line-soft p-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sunken p-1">
+                {(["all", "active", "disabled"] as const).map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setStatusTab(t)}
+                    className={cn(
+                      "cursor-pointer rounded-md px-3 py-1.5 text-[12.5px] font-medium capitalize transition-all duration-150",
+                      statusTab === t ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"
+                    )}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-1 flex-wrap items-center gap-2 lg:justify-end">
+                <Select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="w-[150px]">
+                  <option value="balance">Sort: Balance</option>
+                  <option value="name">Sort: Name</option>
+                  <option value="joined">Sort: Newest</option>
+                </Select>
+                <div className="relative flex-1 lg:w-[220px] lg:flex-none">
+                  <Icon.Search width={16} height={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search agents…"
+                    aria-label="Search agents"
+                    className="h-9.5 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
             {!selected ? (
               <EmptyState
                 icon={<Icon.Hierarchy width={20} height={20} />}
@@ -186,46 +447,114 @@ export default function NetworkPage() {
             ) : agents.length === 0 ? (
               <EmptyState
                 icon={<Icon.Users width={20} height={20} />}
-                title="No agents yet"
-                body={`${current?.name ?? "This partner"} has not onboarded any agents.`}
+                title={rawAgents.length === 0 ? "No agents yet" : "No matching agents"}
+                body={
+                  rawAgents.length === 0
+                    ? `${current?.name ?? "This partner"} has not onboarded any agents.`
+                    : "Adjust your search or status filter."
+                }
               />
             ) : (
-              <ul className="divide-y divide-line-soft">
-                {agents.map((a) => {
-                  const s = roleStyle("agent");
-                  return (
-                    <li
-                      key={a.id}
-                      className="flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-slate-50/70"
-                    >
-                      <Avatar name={a.name} size="sm" color={s.avatar} />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13.5px] font-medium text-slate-900">
-                          {a.name}
-                        </p>
-                        <p className="truncate text-[12px] text-slate-500">{a.email}</p>
-                      </div>
-                      <span className="hidden text-[12px] text-slate-400 sm:block">
-                        {formatDate(a.created_at)}
-                      </span>
-                      <Badge
-                        className={
-                          a.is_active
-                            ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
-                            : "bg-rose-50 text-rose-700 ring-rose-600/15"
-                        }
-                        dot={a.is_active ? "bg-emerald-500" : "bg-rose-500"}
-                      >
-                        {a.is_active ? "Active" : "Disabled"}
-                      </Badge>
-                    </li>
-                  );
-                })}
-              </ul>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[780px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+                      <th className="px-5 py-2.5">Agent</th>
+                      <th className="px-5 py-2.5 text-right">Balance</th>
+                      <th className="px-5 py-2.5 text-right">Held</th>
+                      <th className="px-5 py-2.5 text-right">Volume</th>
+                      <th className="px-5 py-2.5">Status</th>
+                      <th className="px-5 py-2.5">Joined</th>
+                      <th className="px-5 py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line-soft">
+                    {pg.slice.map((a) => {
+                      const pendingCount = stats.byStatus[a.id]?.pending ?? 0;
+                      const vol = stats.volume[a.id] ?? 0;
+                      return (
+                        <tr key={a.id} className="transition-colors hover:bg-slate-50/70">
+                          <td className="px-5 py-3">
+                            <button onClick={() => router.push(`/directory/${a.id}`)} className="flex cursor-pointer items-center gap-3 text-left">
+                              <Avatar name={a.name} size="sm" color={as.avatar} />
+                              <div className="min-w-0">
+                                <p className="flex items-center gap-2 truncate text-[13.5px] font-medium text-slate-900 hover:text-brand-700">
+                                  {a.name}
+                                  {pendingCount > 0 && (
+                                    <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700">
+                                      {pendingCount} pending
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="truncate text-[12px] text-slate-500">{a.email}</p>
+                              </div>
+                            </button>
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <span className={cn("tnum font-semibold", a.balance < 0 ? "text-amber-700" : "text-slate-900")}>
+                              <Money amount={a.balance} />
+                            </span>
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <span className="tnum text-[13px] text-slate-500">
+                              <Money amount={a.held} />
+                            </span>
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <span className="tnum text-[13px] text-slate-600">
+                              <Money amount={vol} />
+                            </span>
+                          </td>
+                          <td className="px-5 py-3">
+                            <Badge
+                              className={
+                                a.is_active
+                                  ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                                  : "bg-rose-50 text-rose-700 ring-rose-600/15"
+                              }
+                              dot={a.is_active ? "bg-emerald-500" : "bg-rose-500"}
+                            >
+                              {a.is_active ? "Active" : "Disabled"}
+                            </Badge>
+                          </td>
+                          <td className="px-5 py-3 text-[12.5px] text-slate-500">
+                            {formatDate(a.created_at)}
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <Menu items={rowMenu(a)} label={`Actions for ${a.name}`} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
+
+            <Pagination {...pg} onChange={pg.setPage} unit="agents" />
           </Card>
         </div>
       </div>
+
+      {canManageBalance && (
+        <MoneyDrawer open={moneyTarget !== null} onClose={() => setMoneyTarget(null)} account={moneyTarget} initialDirection={moneyDir} />
+      )}
+      {canUpdateUsers && (
+        <EditAccountDrawer open={editTarget !== null} onClose={() => setEditTarget(null)} account={editTarget} currentUser={user} />
+      )}
+      {canCreateUsers && (
+        <CreateAccountDrawer
+          open={createOpen}
+          onClose={() => setCreateOpen(false)}
+          currentUser={user}
+          defaultRole={user.role === "partner" ? "agent" : "partner"}
+        />
+      )}
+      <UserRatesModal
+        target={ratesTarget}
+        onClose={() => setRatesTarget(null)}
+        canEdit={canManageBalance || canUpdateUsers || user.role === "partner"}
+      />
     </>
   );
 }

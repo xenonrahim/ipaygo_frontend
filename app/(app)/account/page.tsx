@@ -13,6 +13,7 @@ import {
   CardHeader,
   PageHeader,
 } from "@/components/ui/primitives";
+import { MfsAccountsCard } from "@/components/ui/MfsAccountsCard";
 import { cn, describePermission, formatDate, roleStyle } from "@/lib/cn";
 
 export default function AccountPage() {
@@ -37,6 +38,7 @@ export default function AccountPage() {
       <PageHeader
         title="Account"
         description="Your profile, session and the access this role carries."
+        icon={<Icon.User width={20} height={20} />}
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -108,6 +110,15 @@ export default function AccountPage() {
               ))}
             </dl>
           </Card>
+
+          {(user.role === "agent" || user.role === "partner") && (
+            <MfsAccountsCard
+              userId={user.id}
+              canManage={true}
+              title="My MFS cash points"
+              subtitle="Your bKash, Nagad & Rocket numbers for receiving deposits and sending payouts."
+            />
+          )}
 
           <Card>
             <CardHeader

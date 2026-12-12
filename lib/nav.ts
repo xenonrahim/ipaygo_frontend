@@ -55,6 +55,20 @@ export const NAV: NavItem[] = [
     section: "Workspace",
   },
   {
+    href: "/mfs",
+    label: "MFS Numbers",
+    icon: "Card",
+    permissions: ["users:read", "agents:read"],
+    section: "Workspace",
+  },
+  {
+    href: "/charges",
+    label: "Charges & Rates",
+    icon: "Chart",
+    permissions: ["balance:manage", "roles:manage"],
+    section: "Workspace",
+  },
+  {
     href: "/reports",
     label: "Reports",
     icon: "Chart",
@@ -69,6 +83,12 @@ export const NAV: NavItem[] = [
     icon: "Users",
     section: "Administration",
     children: [
+      {
+        href: "/users",
+        label: "Users",
+        icon: "User",
+        permissions: ["users:read"],
+      },
       {
         href: "/directory",
         label: "Directory",
@@ -96,6 +116,12 @@ export const NAV: NavItem[] = [
     icon: "Settings",
     section: "Administration",
     children: [
+      {
+        href: "/mfs-settings",
+        label: "MFS Settings",
+        icon: "Card",
+        roles: ["admin"],
+      },
       {
         href: "/brand-settings",
         label: "Brand Settings",

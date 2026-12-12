@@ -62,6 +62,7 @@ export default function OverviewPage() {
         <PageHeader
           title={`${greeting}, ${user.name.split(" ")[0]}`}
           description="Your balance, role and the permissions granted to you."
+          icon={<Icon.Grid width={20} height={20} />}
         />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <Card className="p-5 lg:col-span-1">
@@ -109,6 +110,7 @@ export default function OverviewPage() {
       <PageHeader
         title={`${greeting}, ${user.name.split(" ")[0]}`}
         description="Live snapshot of balances, accounts and ledger activity."
+        icon={<Icon.Grid width={20} height={20} />}
         action={
           canCreateUsers ? (
             <Link href="/directory">
@@ -120,7 +122,7 @@ export default function OverviewPage() {
         }
       />
 
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Total balance"
           value={loadingUsers ? "—" : <Money amount={totalBalance} />}
@@ -151,7 +153,7 @@ export default function OverviewPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
         {/* Recent ledger */}
         <Card className="lg:col-span-3">
           <CardHeader
@@ -175,7 +177,7 @@ export default function OverviewPage() {
           ) : (
             <ul className="divide-y divide-line-soft">
               {recentTx.map((t) => (
-                <li key={t.id} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-slate-50/70">
+                <li key={t.id} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50/70">
                   <span className={cn(
                     "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
                     t.type === "credit" ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"
@@ -195,10 +197,10 @@ export default function OverviewPage() {
           )}
         </Card>
 
-        <div className="space-y-6 lg:col-span-2">
+        <div className="space-y-4 lg:col-span-2">
           <Card>
             <CardHeader title="Accounts by role" subtitle="Live from gateway" />
-            <div className="space-y-3.5 p-5">
+            <div className="space-y-3 p-4">
               {loadingUsers
                 ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)
                 : byRole.map(({ role, count }) => {
@@ -240,7 +242,7 @@ export default function OverviewPage() {
                 {recent.map((u) => {
                   const s = roleStyle(u.role);
                   return (
-                    <li key={u.id} className="flex items-center gap-3 px-5 py-2.5">
+                    <li key={u.id} className="flex items-center gap-3 px-4 py-2.5">
                       <Avatar name={u.name} size="xs" color={s.avatar} />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[12.5px] font-medium text-slate-900">{u.name}</p>

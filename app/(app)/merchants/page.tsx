@@ -14,6 +14,7 @@ import {
 import { MoneyDrawer } from "../directory/MoneyDrawer";
 import { EditAccountDrawer } from "../directory/EditAccountDrawer";
 import { CreateAccountDrawer } from "../directory/CreateAccountDrawer";
+import { UserRatesModal } from "@/components/ui/UserRatesModal";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
 import {
@@ -73,6 +74,7 @@ export default function MerchantsPage() {
   const [moneyTarget, setMoneyTarget] = useState<User | null>(null);
   const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
   const [editTarget, setEditTarget] = useState<User | null>(null);
+  const [ratesTarget, setRatesTarget] = useState<User | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   const { data, isLoading } = useGetUsersQuery({ role: "merchant" });
@@ -160,6 +162,7 @@ export default function MerchantsPage() {
   const rowMenu = (m: User): (MenuItem | "divider")[] => {
     const items: (MenuItem | "divider")[] = [
       { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${m.id}`) },
+      { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(m) },
     ];
     if (canManageBalance) {
       items.push(
@@ -192,6 +195,7 @@ export default function MerchantsPage() {
       <PageHeader
         title="Merchants"
         description="Merchant accounts on the gateway — balances they hold, funds reserved and pending activity."
+        icon={<Icon.Store width={20} height={20} />}
         action={
           canCreateUsers ? (
             <Button variant="primary" icon={<Icon.Plus width={16} height={16} />} onClick={() => setCreateOpen(true)}>
@@ -331,6 +335,7 @@ export default function MerchantsPage() {
       {canManageBalance && <MoneyDrawer open={moneyTarget !== null} onClose={() => setMoneyTarget(null)} account={moneyTarget} initialDirection={moneyDir} />}
       {canUpdateUsers && <EditAccountDrawer open={editTarget !== null} onClose={() => setEditTarget(null)} account={editTarget} currentUser={user} />}
       {canCreateUsers && <CreateAccountDrawer open={createOpen} onClose={() => setCreateOpen(false)} currentUser={user} defaultRole="merchant" />}
+      <UserRatesModal target={ratesTarget} onClose={() => setRatesTarget(null)} canEdit={canManageBalance || canUpdateUsers} />
     </>
   );
 }

@@ -1,6 +1,12 @@
-import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import {
+  createApi,
+  fetchBaseQuery,
+  type BaseQueryFn,
+  type FetchArgs,
+  type FetchBaseQueryError,
+} from "@reduxjs/toolkit/query/react";
 import type { RootState } from "./store";
-import type { User, UserRole } from "./authSlice";
+import { logout, type User, type UserRole } from "./authSlice";
 
 export interface PermissionItem {
   name: string;
@@ -21,6 +27,93 @@ export interface LoginResponse {
 
 export type TxnKind = "deposit" | "withdrawal" | "adjustment" | "reversal";
 export type TxnStatus = "pending" | "completed" | "failed" | "reversed";
+export type MFSProvider = "bkash" | "nagad" | "rocket";
+export type MFSType = "p2p" | "p2c" | "p2a";
+
+export interface MFSProviderSetting {
+  code: string;
+  name: string;
+  logo_url: string;
+  is_active: boolean;
+  updated_at: string;
+}
+
+export interface MFSAccount {
+  id: number;
+  user_id: number;
+  provider: MFSProvider;
+  account_type: MFSType;
+  number: string;
+  label: string;
+  is_active: boolean;
+  created_at: string;
+  owner_name?: string;
+  owner_role?: UserRole;
+  owner_balance?: number;
+  owner_partner_name?: string | null;
+}
+
+export interface MFSLookupResult {
+  number: string;
+  provider: MFSProvider;
+  account_type: MFSType;
+  owner_id: number;
+  owner_name: string;
+  owner_role: UserRole;
+}
+
+export interface ChargeRates {
+  deposit_charge_pct: number;
+  withdraw_charge_pct: number;
+  deposit_commission_pct: number;
+  withdraw_commission_pct: number;
+}
+
+export interface RoleCharge extends ChargeRates {
+  role_name: string;
+  updated_at: string;
+}
+
+export interface RoleMFSCharge extends ChargeRates {
+  role_name: string;
+  provider: MFSProvider;
+  mfs_type: MFSType;
+  updated_at: string;
+}
+
+export interface UserMFSCharge extends ChargeRates {
+  user_id: number;
+  provider: MFSProvider;
+  mfs_type: MFSType;
+  updated_at: string;
+}
+
+export interface PartnerLimitItem {
+  provider: MFSProvider;
+  mfs_type: MFSType;
+  deposit_commission_pct: number;
+  withdraw_commission_pct: number;
+}
+
+export interface ProviderProfitRow {
+  provider: string;
+  mfs_type: string;
+  count: number;
+  volume: number;
+  charges: number;
+  commissions: number;
+  profit: number;
+}
+
+export interface ProfitSummary {
+  total_volume: number;
+  total_charges: number;
+  total_commissions: number;
+  net_admin_profit: number;
+  transaction_count: number;
+  breakdown: ProviderProfitRow[];
+  recent: BalanceTransaction[];
+}
 
 export interface BalanceTransaction {
   id: number;
@@ -33,6 +126,7 @@ export interface BalanceTransaction {
   status: TxnStatus;
   method: string;
   amount: number;
+  balance_before?: number;
   balance_after: number;
   held_after: number;
   note: string;
@@ -44,6 +138,16 @@ export interface BalanceTransaction {
   reviewed_by?: number | null;
   reviewed_by_name?: string | null;
   reviewed_at?: string | null;
+  counterparty_id?: number | null;
+  counterparty_name?: string | null;
+  counterparty_role?: UserRole | null;
+  mfs_number?: string;
+  mfs_provider?: string;
+  mfs_type?: string;
+  charge_amount?: number;
+  commission_amount?: number;
+  admin_profit?: number;
+  mirror_of?: number | null;
   created_at: string;
 }
 
@@ -56,7 +160,9 @@ export interface MoveInput {
   id: number;
   amount: number;
   method?: string;
+  mfs_type?: MFSType;
   note?: string;
+  mfs_number?: string;
 }
 
 export interface TxnFilter {
@@ -76,19 +182,34 @@ export interface CreateUserInput {
 
 const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081";
 
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl,
+  prepareHeaders: (headers, { getState }) => {
+    const token = (getState() as RootState).auth.token;
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    return headers;
+  },
+});
+
+const baseQueryWithAuth: BaseQueryFn<
+  string | FetchArgs,
+  unknown,
+  FetchBaseQueryError
+> = async (args, api, extraOptions) => {
+  const result = await rawBaseQuery(args, api, extraOptions);
+  const url = typeof args === "string" ? args : args.url;
+  if (result.error && result.error.status === 401 && !url.includes("/api/auth/login")) {
+    api.dispatch(logout());
+  }
+  return result;
+};
+
 export const apiSlice = createApi({
   reducerPath: "api",
-  baseQuery: fetchBaseQuery({
-    baseUrl,
-    prepareHeaders: (headers, { getState }) => {
-      const token = (getState() as RootState).auth.token;
-      if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
-      }
-      return headers;
-    },
-  }),
-  tagTypes: ["Users", "Roles", "Me", "Ledger"],
+  baseQuery: baseQueryWithAuth,
+  tagTypes: ["Users", "Roles", "Me", "Ledger", "MFS", "MFSProviders", "Charges"],
   endpoints: (builder) => ({
     login: builder.mutation<LoginResponse, { email: string; password: string }>({
       query: (body) => ({
@@ -223,6 +344,61 @@ export const apiSlice = createApi({
       query: (id) => `/api/users/${id}/transactions`,
       providesTags: ["Ledger"],
     }),
+    getMFSProviders: builder.query<{ providers: MFSProviderSetting[] }, void>({
+      query: () => "/api/mfs/providers",
+      providesTags: ["MFSProviders"],
+    }),
+    upsertMFSProvider: builder.mutation<
+      { provider: MFSProviderSetting },
+      { code: string; name: string; logo_url: string; is_active: boolean }
+    >({
+      query: ({ code, ...body }) => ({
+        url: `/api/mfs/providers/${encodeURIComponent(code)}`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["MFSProviders"],
+    }),
+    getAllMFS: builder.query<{ accounts: MFSAccount[] }, { provider?: string } | void>({
+      query: (params) => {
+        const qs = params?.provider ? `?provider=${encodeURIComponent(params.provider)}` : "";
+        return `/api/mfs${qs}`;
+      },
+      providesTags: ["MFS"],
+    }),
+    getUserMFS: builder.query<{ accounts: MFSAccount[] }, number>({
+      query: (id) => `/api/users/${id}/mfs`,
+      providesTags: ["MFS"],
+    }),
+    addUserMFS: builder.mutation<
+      { account: MFSAccount },
+      { userId: number; provider: MFSProvider; account_type?: MFSType; number: string; label?: string }
+    >({
+      query: ({ userId, ...body }) => ({
+        url: `/api/users/${userId}/mfs`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["MFS"],
+    }),
+    toggleMFS: builder.mutation<{ account: MFSAccount }, { id: number; is_active: boolean }>({
+      query: ({ id, is_active }) => ({
+        url: `/api/mfs/${id}`,
+        method: "PATCH",
+        body: { is_active },
+      }),
+      invalidatesTags: ["MFS"],
+    }),
+    deleteMFS: builder.mutation<{ ok: boolean }, number>({
+      query: (id) => ({
+        url: `/api/mfs/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["MFS"],
+    }),
+    lookupMFS: builder.query<MFSLookupResult, string>({
+      query: (number) => `/api/mfs/lookup?number=${encodeURIComponent(number)}`,
+    }),
     impersonate: builder.mutation<LoginResponse, number>({
       query: (id) => ({
         url: `/api/users/${id}/impersonate`,
@@ -235,6 +411,135 @@ export const apiSlice = createApi({
     >({
       query: () => "/api/roles",
       providesTags: ["Roles"],
+    }),
+    createRole: builder.mutation<
+      { role: RoleWithPermissions },
+      { name: string; description?: string; permissions?: string[] }
+    >({
+      query: (body) => ({
+        url: "/api/roles",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Roles"],
+    }),
+    deleteRole: builder.mutation<{ ok: boolean }, string>({
+      query: (role) => ({
+        url: `/api/roles/${encodeURIComponent(role)}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Roles"],
+    }),
+    getRoleCharges: builder.query<{ charges: RoleCharge[] }, void>({
+      query: () => "/api/charges/defaults",
+      providesTags: ["Charges"],
+    }),
+    updateRoleCharges: builder.mutation<
+      { charge: RoleCharge },
+      { role: string } & ChargeRates
+    >({
+      query: ({ role, ...body }) => ({
+        url: `/api/charges/defaults/${encodeURIComponent(role)}`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Charges"],
+    }),
+    updateUserCharges: builder.mutation<
+      { user: User },
+      { id: number } & ChargeRates
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/users/${id}/charges`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Users"],
+    }),
+    getProfitSummary: builder.query<ProfitSummary, void>({
+      query: () => "/api/charges/profit",
+      providesTags: ["Ledger", "Charges"],
+    }),
+    getRoleMFSCharges: builder.query<{ charges: RoleMFSCharge[] }, string | void>({
+      query: (role) => `/api/charges/mfs-defaults${role ? `?role=${encodeURIComponent(role)}` : ""}`,
+      providesTags: ["Charges"],
+    }),
+    upsertRoleMFSCharge: builder.mutation<
+      { charge: RoleMFSCharge },
+      { role_name: string; provider: MFSProvider; mfs_type: MFSType } & ChargeRates
+    >({
+      query: (body) => ({
+        url: "/api/charges/mfs-defaults",
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Charges"],
+    }),
+    deleteRoleMFSCharge: builder.mutation<
+      { ok: boolean },
+      { role_name: string; provider: MFSProvider; mfs_type: MFSType }
+    >({
+      query: ({ role_name, provider, mfs_type }) => ({
+        url: `/api/charges/mfs-defaults?role_name=${encodeURIComponent(role_name)}&provider=${encodeURIComponent(provider)}&mfs_type=${encodeURIComponent(mfs_type)}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Charges"],
+    }),
+    getUserMFSCharges: builder.query<
+      { charges: UserMFSCharge[]; partner_limits?: PartnerLimitItem[] },
+      number
+    >({
+      query: (id) => `/api/users/${id}/mfs-charges`,
+      providesTags: ["Charges"],
+    }),
+    upsertUserMFSCharge: builder.mutation<
+      { charge: UserMFSCharge },
+      { id: number; provider: MFSProvider; mfs_type: MFSType } & ChargeRates
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/users/${id}/mfs-charges`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Charges"],
+    }),
+    deleteUserMFSCharge: builder.mutation<
+      { ok: boolean },
+      { id: number; provider: MFSProvider; mfs_type: MFSType }
+    >({
+      query: ({ id, provider, mfs_type }) => ({
+        url: `/api/users/${id}/mfs-charges?provider=${encodeURIComponent(provider)}&mfs_type=${encodeURIComponent(mfs_type)}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Charges"],
+    }),
+    getPartnerAgentMFSCharges: builder.query<
+      { charges: RoleMFSCharge[]; partner_limits: PartnerLimitItem[] },
+      number
+    >({
+      query: (partnerId) => `/api/partners/${partnerId}/agent-mfs-charges`,
+      providesTags: ["Charges"],
+    }),
+    upsertPartnerAgentMFSCharge: builder.mutation<
+      { charge: RoleMFSCharge },
+      { partnerId: number; provider: MFSProvider; mfs_type: MFSType } & ChargeRates
+    >({
+      query: ({ partnerId, ...body }) => ({
+        url: `/api/partners/${partnerId}/agent-mfs-charges`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Charges"],
+    }),
+    deletePartnerAgentMFSCharge: builder.mutation<
+      { ok: boolean },
+      { partnerId: number; provider: MFSProvider; mfs_type: MFSType }
+    >({
+      query: ({ partnerId, provider, mfs_type }) => ({
+        url: `/api/partners/${partnerId}/agent-mfs-charges?provider=${encodeURIComponent(provider)}&mfs_type=${encodeURIComponent(mfs_type)}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Charges"],
     }),
     updateRolePermissions: builder.mutation<
       { role: string; permissions: string[] },
@@ -263,6 +568,14 @@ export const {
   useSetCreditLimitMutation,
   useGetTransactionsQuery,
   useGetUserTransactionsQuery,
+  useGetMFSProvidersQuery,
+  useUpsertMFSProviderMutation,
+  useGetAllMFSQuery,
+  useGetUserMFSQuery,
+  useAddUserMFSMutation,
+  useToggleMFSMutation,
+  useDeleteMFSMutation,
+  useLazyLookupMFSQuery,
   useRequestDepositMutation,
   useRequestWithdrawalMutation,
   useApproveTransactionMutation,
@@ -270,5 +583,20 @@ export const {
   useReverseTransactionMutation,
   useImpersonateMutation,
   useGetRolesQuery,
+  useCreateRoleMutation,
+  useDeleteRoleMutation,
   useUpdateRolePermissionsMutation,
+  useGetRoleChargesQuery,
+  useUpdateRoleChargesMutation,
+  useUpdateUserChargesMutation,
+  useGetProfitSummaryQuery,
+  useGetRoleMFSChargesQuery,
+  useUpsertRoleMFSChargeMutation,
+  useDeleteRoleMFSChargeMutation,
+  useGetUserMFSChargesQuery,
+  useUpsertUserMFSChargeMutation,
+  useDeleteUserMFSChargeMutation,
+  useGetPartnerAgentMFSChargesQuery,
+  useUpsertPartnerAgentMFSChargeMutation,
+  useDeletePartnerAgentMFSChargeMutation,
 } = apiSlice;

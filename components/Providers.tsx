@@ -7,17 +7,29 @@ import { hydrateAuth } from "@/store/authSlice";
 import { hydrateUi } from "@/store/uiSlice";
 import { ToastHost } from "@/components/shell/ToastHost";
 
-export function Providers({ children }: { children: React.ReactNode }) {
-  // Must run in an effect, not during render: reading localStorage while
-  // rendering would make the first client render diverge from the server's
-  // and break hydration. `hydrated` gates the UI until this lands.
+function AuthHydrator() {
   useEffect(() => {
-    store.dispatch(hydrateAuth());
-    store.dispatch(hydrateUi());
-  }, []);
+    if (!store.getState().auth.hydrated) {
+      store.dispatch(hydrateAuth());
+      store.dispatch(hydrateUi());
+    }
 
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "new_gateway_auth") {
+        store.dispatch(hydrateAuth());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  });
+
+  return null;
+}
+
+export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <Provider store={store}>
+      <AuthHydrator />
       {children}
       <ToastHost />
     </Provider>

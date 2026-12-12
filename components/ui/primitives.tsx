@@ -1,6 +1,19 @@
 "use client";
 
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import {
+  Children,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type ChangeEvent,
+  type InputHTMLAttributes,
+  type ReactElement,
+  type ReactNode,
+  type SelectHTMLAttributes,
+} from "react";
 import { cn, initials } from "@/lib/cn";
 import { Icon } from "./Icons";
 
@@ -16,7 +29,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-2xl border border-line bg-surface shadow-card",
+        "rounded-xl border border-line bg-surface shadow-card",
         className
       )}
     >
@@ -39,16 +52,16 @@ export function CardHeader({
   return (
     <div
       className={cn(
-        "flex items-start justify-between gap-4 border-b border-line-soft px-5 py-4",
+        "flex items-start justify-between gap-3 border-b border-line-soft px-4 py-3",
         className
       )}
     >
       <div className="min-w-0">
-        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-slate-900">
+        <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-slate-900">
           {title}
         </h3>
         {subtitle && (
-          <p className="mt-0.5 text-[13px] leading-5 text-slate-500">{subtitle}</p>
+          <p className="mt-0.5 text-[12px] leading-4.5 text-slate-500">{subtitle}</p>
         )}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -148,34 +161,303 @@ export function Input({
   return <input {...rest} className={cn(CONTROL, "h-9.5", className)} />;
 }
 
+interface ParsedOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+  group?: string;
+}
+
+function extractText(node: ReactNode): string {
+  if (node === null || node === undefined || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return "";
+}
+
+function parseSelectOptions(children: ReactNode, group?: string): ParsedOption[] {
+  const result: ParsedOption[] = [];
+  Children.forEach(children, (child) => {
+    if (!isValidElement(child)) return;
+    if (child.type === "option") {
+      const el = child as ReactElement<{
+        value?: string | number;
+        disabled?: boolean;
+        children?: ReactNode;
+      }>;
+      const label = extractText(el.props.children).trim();
+      const value =
+        el.props.value !== undefined ? String(el.props.value) : label;
+      result.push({
+        value,
+        label: label || value,
+        disabled: el.props.disabled,
+        group,
+      });
+    } else if (child.type === "optgroup") {
+      const el = child as ReactElement<{ label?: string; children?: ReactNode }>;
+      result.push(...parseSelectOptions(el.props.children, el.props.label));
+    } else if (
+      isValidElement<{ children?: ReactNode }>(child) &&
+      child.props.children
+    ) {
+      result.push(...parseSelectOptions(child.props.children, group));
+    }
+  });
+  return result;
+}
+
 export function Select({
   className,
   children,
-  ...rest
+  value,
+  defaultValue,
+  onChange,
+  disabled,
+  name,
+  id,
+  "aria-label": ariaLabel,
 }: SelectHTMLAttributes<HTMLSelectElement>) {
+  const options = useMemo(() => parseSelectOptions(children), [children]);
+  const [internalVal, setInternalVal] = useState<string>(() =>
+    defaultValue !== undefined ? String(defaultValue) : options[0]?.value ?? ""
+  );
+  const currentValue = value !== undefined ? String(value) : internalVal;
+
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [highlightIdx, setHighlightIdx] = useState(0);
+  const [dropUp, setDropUp] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (o) =>
+        o.label.toLowerCase().includes(q) ||
+        (o.group && o.group.toLowerCase().includes(q))
+    );
+  }, [options, search]);
+
+  const selectedOption =
+    options.find((o) => o.value === currentValue) ?? options[0] ?? null;
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onOutside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const toggleOpen = () => {
+    if (disabled) return;
+    if (!open && rootRef.current) {
+      const rect = rootRef.current.getBoundingClientRect();
+      setDropUp(window.innerHeight - rect.bottom < 260 && rect.top > 260);
+      setAlignRight(window.innerWidth - rect.left < 240 && rect.right > 240);
+      setSearch("");
+      const idx = options.findIndex((o) => o.value === currentValue);
+      setHighlightIdx(idx >= 0 ? idx : 0);
+      setOpen(true);
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    } else {
+      setOpen(false);
+    }
+  };
+
+  const commit = (opt: ParsedOption) => {
+    if (opt.disabled) return;
+    if (value === undefined) setInternalVal(opt.value);
+    if (onChange) {
+      const syntheticEvent = {
+        target: { value: opt.value, name: name ?? "" },
+        currentTarget: { value: opt.value, name: name ?? "" },
+      } as unknown as ChangeEvent<HTMLSelectElement>;
+      onChange(syntheticEvent);
+    }
+    setOpen(false);
+    setSearch("");
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggleOpen();
+      }
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setHighlightIdx((i) => Math.min(filtered.length - 1, i + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlightIdx((i) => Math.max(0, i - 1));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const picked = filtered[highlightIdx];
+      if (picked) commit(picked);
+    }
+  };
+
   return (
-    <div className="relative">
-      <select
-        {...rest}
+    <div ref={rootRef} className={cn("relative", className)}>
+      <button
+        type="button"
+        id={id}
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={(e) => {
+          e.preventDefault();
+          toggleOpen();
+        }}
+        onKeyDown={handleKeyDown}
         className={cn(
           CONTROL,
-          "h-9.5 cursor-pointer appearance-none pr-8",
-          className
+          "flex h-9.5 cursor-pointer items-center justify-between gap-2 pr-2.5 text-left",
+          open && "border-brand-500 shadow-ring"
         )}
       >
-        {children}
-      </select>
-      <svg
-        viewBox="0 0 24 24"
-        className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="m6 9.5 6 6 6-6" />
-      </svg>
+        <span className="truncate">
+          {selectedOption ? selectedOption.label : "Select…"}
+        </span>
+        <svg
+          viewBox="0 0 24 24"
+          className={cn(
+            "h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150",
+            open && "rotate-180 text-brand-600"
+          )}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m6 9.5 6 6 6-6" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          className={cn(
+            "absolute z-50 min-w-[230px] w-full overflow-hidden rounded-xl border border-line bg-white shadow-pop",
+            dropUp ? "bottom-full mb-1.5" : "top-full mt-1.5",
+            alignRight ? "right-0" : "left-0"
+          )}
+        >
+          <div className="border-b border-line-soft p-2">
+            <div className="relative">
+              <Icon.Search
+                width={14}
+                height={14}
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setHighlightIdx(0);
+                }}
+                onKeyDown={handleKeyDown}
+                placeholder="Search…"
+                className="h-8 w-full rounded-lg border border-line bg-slate-50/70 pl-8 pr-7 text-[12.5px] text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setHighlightIdx(0);
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-700"
+                >
+                  <Icon.X width={13} height={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <ul role="listbox" className="max-h-56 overflow-y-auto p-1.5">
+            {filtered.length === 0 ? (
+              <li className="px-3 py-4 text-center text-[12.5px] text-slate-400">
+                No matching options
+              </li>
+            ) : (
+              filtered.map((opt, idx) => {
+                const isSelected = opt.value === currentValue;
+                const isHighlighted = idx === highlightIdx;
+                const prevGroup = idx > 0 ? filtered[idx - 1]?.group : undefined;
+                const showGroup = opt.group && opt.group !== prevGroup;
+
+                return (
+                  <li key={`${opt.value}-${idx}`}>
+                    {showGroup && (
+                      <div className="px-2.5 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+                        {opt.group}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      disabled={opt.disabled}
+                      onMouseEnter={() => setHighlightIdx(idx)}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        commit(opt);
+                      }}
+                      className={cn(
+                        "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors",
+                        opt.disabled && "cursor-not-allowed opacity-45",
+                        isSelected
+                          ? "bg-brand-50 font-medium text-brand-700"
+                          : isHighlighted
+                          ? "bg-slate-100 text-slate-900"
+                          : "text-slate-700 hover:bg-slate-50"
+                      )}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                      {isSelected && (
+                        <Icon.Check
+                          width={14}
+                          height={14}
+                          className="shrink-0 text-brand-600"
+                        />
+                      )}
+                    </button>
+                  </li>
+                );
+              })
+            )}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -293,17 +575,17 @@ export function StatCard({
     amber: "bg-amber-50 text-amber-600",
   };
   return (
-    <Card className="p-5 transition-shadow duration-200 hover:shadow-pop">
-      <div className="flex items-start justify-between gap-3">
+    <Card className="px-4 py-3.5 transition-shadow duration-200 hover:shadow-pop">
+      <div className="flex items-start justify-between gap-2.5">
         <div className="min-w-0">
-          <p className="text-[12.5px] font-medium text-slate-500">{label}</p>
-          <p className="tnum mt-1.5 text-[26px] font-semibold leading-none tracking-[-0.02em] text-slate-900">
+          <p className="text-[12px] font-medium text-slate-500">{label}</p>
+          <p className="tnum mt-1 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-slate-900">
             {value}
           </p>
         </div>
         <span
           className={cn(
-            "flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl",
+            "flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg",
             tones[tone]
           )}
         >
@@ -311,7 +593,7 @@ export function StatCard({
         </span>
       </div>
       {footnote && (
-        <p className="mt-3 text-[12px] text-slate-400">{footnote}</p>
+        <p className="mt-2 truncate text-[11.5px] text-slate-400">{footnote}</p>
       )}
     </Card>
   );
@@ -322,33 +604,44 @@ export function StatCard({
 export function PageHeader({
   title,
   description,
+  icon,
   action,
   back,
 }: {
   title: string;
   description?: string;
+  icon?: ReactNode;
   action?: ReactNode;
   back?: { label: string; onClick: () => void };
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
         {back && (
           <button
             type="button"
             onClick={back.onClick}
-            className="mb-1.5 inline-flex cursor-pointer items-center gap-1 text-[12.5px] font-medium text-slate-500 transition-colors hover:text-slate-900"
+            className="mb-1 inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-slate-500 transition-colors hover:text-slate-900"
           >
             <Icon.ChevronRight width={14} height={14} className="rotate-180" />
             {back.label}
           </button>
         )}
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900">
-          {title}
-        </h1>
-        {description && (
-          <p className="mt-1 text-[13.5px] text-slate-500">{description}</p>
-        )}
+        <div className="flex items-center gap-2.5">
+          {icon && (
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-200/70">
+              {icon}
+            </span>
+          )}
+          <div>
+            <h1 className="text-[19px] font-semibold tracking-[-0.02em] text-slate-900">
+              {title}
+            </h1>
+            {description && (
+              <p className="mt-0.5 text-[12.5px] text-slate-500">{description}</p>
+            )}
+          </div>
+        </div>
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>

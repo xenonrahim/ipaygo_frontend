@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useAppDispatch } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
-import { useGetUsersQuery, useUpdateUserMutation } from "@/store/apiSlice";
+import { useGetRolesQuery, useGetUsersQuery, useUpdateUserMutation } from "@/store/apiSlice";
 import type { User, UserRole } from "@/store/authSlice";
 import { Drawer } from "@/components/ui/Drawer";
 import { Button, Field, Input, Select, Switch } from "@/components/ui/primitives";
@@ -28,7 +28,11 @@ export function EditAccountDrawer({
 
   const [update, { isLoading }] = useUpdateUserMutation();
   const { data: partnersData } = useGetUsersQuery({ role: "partner" }, { skip: !isAdmin });
+  const { data: rolesData } = useGetRolesQuery(undefined, { skip: !isAdmin });
   const partners = partnersData?.users ?? [];
+  const assignableRoles: UserRole[] = rolesData?.roles?.length
+    ? rolesData.roles.map((r) => r.name)
+    : ASSIGNABLE;
 
   const [name, setName] = useState("");
   const [role, setRole] = useState<UserRole>("merchant");
@@ -93,7 +97,7 @@ export function EditAccountDrawer({
         {isAdmin && (
           <Field label="Role">
             <div className="grid grid-cols-2 gap-2">
-              {ASSIGNABLE.map((r) => {
+              {assignableRoles.map((r) => {
                 const s = roleStyle(r);
                 const activeRole = role === r;
                 return (

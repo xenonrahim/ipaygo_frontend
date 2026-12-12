@@ -1,6 +1,6 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
-export type UserRole = "admin" | "merchant" | "partner" | "agent";
+export type UserRole = "admin" | "merchant" | "partner" | "agent" | (string & {});
 
 export interface User {
   id: number;
@@ -13,6 +13,10 @@ export interface User {
   balance: number;
   held: number;
   credit_limit: number;
+  deposit_charge_pct?: number;
+  withdraw_charge_pct?: number;
+  deposit_commission_pct?: number;
+  withdraw_commission_pct?: number;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -66,6 +70,13 @@ const authSlice = createSlice({
       state.permissions = action.payload.permissions;
       state.impersonator = null;
       state.hydrated = true;
+      persist(state);
+    },
+
+    syncSession: (state, action: PayloadAction<{ user: User; permissions: string[] }>) => {
+      if (!state.token) return;
+      state.user = action.payload.user;
+      state.permissions = action.payload.permissions;
       persist(state);
     },
 
@@ -128,6 +139,7 @@ const authSlice = createSlice({
 
 export const {
   setCredentials,
+  syncSession,
   startImpersonation,
   stopImpersonation,
   hydrateAuth,

@@ -71,12 +71,34 @@ export const ROLE_STYLE: Record<
     avatar: "bg-emerald-600",
     soft: "bg-emerald-50 text-emerald-700",
   },
+  accountant: {
+    label: "Accountant",
+    badge: "bg-teal-50 text-teal-700 ring-teal-600/15",
+    dot: "bg-teal-500",
+    avatar: "bg-teal-600",
+    soft: "bg-teal-50 text-teal-700",
+  },
+  manager: {
+    label: "Manager",
+    badge: "bg-indigo-50 text-indigo-700 ring-indigo-600/15",
+    dot: "bg-indigo-500",
+    avatar: "bg-indigo-600",
+    soft: "bg-indigo-50 text-indigo-700",
+  },
+  support: {
+    label: "Support",
+    badge: "bg-cyan-50 text-cyan-700 ring-cyan-600/15",
+    dot: "bg-cyan-500",
+    avatar: "bg-cyan-600",
+    soft: "bg-cyan-50 text-cyan-700",
+  },
 };
 
 export function roleStyle(role: string) {
+  const pretty = role ? role.charAt(0).toUpperCase() + role.slice(1).replace(/[-_]/g, " ") : "User";
   return (
     ROLE_STYLE[role] ?? {
-      label: role,
+      label: pretty,
       badge: "bg-slate-100 text-slate-700 ring-slate-600/15",
       dot: "bg-slate-400",
       avatar: "bg-slate-600",

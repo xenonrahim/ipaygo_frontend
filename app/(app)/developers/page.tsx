@@ -35,6 +35,7 @@ export default function DevelopersPage() {
       <PageHeader
         title="Developers"
         description="API keys and webhooks for integrating the gateway with your systems."
+        icon={<Icon.Code width={20} height={20} />}
       />
 
       <div className="space-y-6">

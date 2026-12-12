@@ -28,6 +28,7 @@ export default function BrandSettingsPage() {
       <PageHeader
         title="Brand Settings"
         description="How the hosted checkout and emails look to your customers."
+        icon={<Icon.Palette width={20} height={20} />}
         action={
           <Button
             variant="primary"

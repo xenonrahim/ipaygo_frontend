@@ -13,6 +13,7 @@ import {
 import { CreateAccountDrawer } from "./CreateAccountDrawer";
 import { MoneyDrawer } from "./MoneyDrawer";
 import { EditAccountDrawer } from "./EditAccountDrawer";
+import { UserRatesModal } from "@/components/ui/UserRatesModal";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
 import { Icon } from "@/components/ui/Icons";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
@@ -32,7 +33,6 @@ import type { User } from "@/store/authSlice";
 
 const ROLE_TABS = [
   { value: "", label: "All" },
-  { value: "admin", label: "Admins" },
   { value: "merchant", label: "Merchants" },
   { value: "partner", label: "Partners" },
   { value: "agent", label: "Agents" },
@@ -47,6 +47,7 @@ export function DirectoryClient() {
   const [moneyTarget, setMoneyTarget] = useState<User | null>(null);
   const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
   const [editTarget, setEditTarget] = useState<User | null>(null);
+  const [ratesTarget, setRatesTarget] = useState<User | null>(null);
 
   const [roleFilter, setRoleFilter] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "disabled">("all");
@@ -65,7 +66,7 @@ export function DirectoryClient() {
   }
 
   const { data, isLoading, isFetching } = useGetUsersQuery(
-    roleFilter ? { role: roleFilter } : undefined,
+    { role: roleFilter || "gateway" },
     { skip: !canReadUsers }
   );
   const [updateStatus] = useUpdateUserStatusMutation();
@@ -163,6 +164,7 @@ export function DirectoryClient() {
     const self = u.id === user.id;
     const items: (MenuItem | "divider")[] = [
       { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${u.id}`) },
+      { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(u) },
     ];
     if (canManageBalance) {
       items.push(
@@ -192,6 +194,7 @@ export function DirectoryClient() {
     <>
       <PageHeader
         title={isPartner ? "My agents" : "Directory"}
+        icon={<Icon.Users width={20} height={20} />}
         description={
           isPartner
             ? "Every agent operating under your partner account."
@@ -439,6 +442,12 @@ export function DirectoryClient() {
           currentUser={user}
         />
       )}
+
+      <UserRatesModal
+        target={ratesTarget}
+        onClose={() => setRatesTarget(null)}
+        canEdit={canManageBalance || canUpdateUsers}
+      />
     </>
   );
 }
