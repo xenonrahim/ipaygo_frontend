@@ -66,8 +66,11 @@ interface DeliveryLog {
 }
 
 const AVAILABLE_EVENTS = [
+  "payment.initiated",
+  "payment.verifying",
   "deposit.completed",
   "deposit.failed",
+  "withdrawal.requested",
   "withdrawal.completed",
   "withdrawal.failed",
   "reversal.created",
@@ -282,6 +285,107 @@ export default function DevelopersPage() {
               request: {
                 method: "GET",
                 url: "{{base_url}}/payments/session/{{payment_token}}",
+              },
+            },
+          ],
+        },
+        {
+          name: "Host-to-Host (H2H) Payments",
+          item: [
+            {
+              name: "H2H: List Online Methods & Numbers",
+              request: {
+                method: "GET",
+                header: [{ key: "X-API-Key", value: "{{secret_key}}" }],
+                url: "{{base_url}}/h2h/methods",
+              },
+            },
+            {
+              name: "H2H: Initiate Payment",
+              request: {
+                method: "POST",
+                header: [
+                  { key: "Content-Type", value: "application/json" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
+                body: {
+                  mode: "raw",
+                  raw: JSON.stringify(
+                    {
+                      amount: 1100,
+                      method: "bkash",
+                      mfs_type: "agent",
+                      reference: "ORDER-1001",
+                      note: "Order #1001",
+                    },
+                    null,
+                    2
+                  ),
+                },
+                url: "{{base_url}}/h2h/payments/initiate",
+              },
+            },
+            {
+              name: "H2H: Submit TrxID",
+              request: {
+                method: "POST",
+                header: [
+                  { key: "Content-Type", value: "application/json" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
+                body: {
+                  mode: "raw",
+                  raw: JSON.stringify(
+                    {
+                      token: "{{payment_token}}",
+                      trx_id: "TRX987654321",
+                    },
+                    null,
+                    2
+                  ),
+                },
+                url: "{{base_url}}/h2h/payments/submit",
+              },
+            },
+            {
+              name: "H2H: Check Payment Status",
+              request: {
+                method: "GET",
+                header: [{ key: "X-API-Key", value: "{{secret_key}}" }],
+                url: "{{base_url}}/h2h/payments/{{payment_token}}",
+              },
+            },
+            {
+              name: "H2H: Request Withdrawal",
+              request: {
+                method: "POST",
+                header: [
+                  { key: "Content-Type", value: "application/json" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
+                body: {
+                  mode: "raw",
+                  raw: JSON.stringify(
+                    {
+                      amount: 2500,
+                      method: "bkash",
+                      mfs_type: "personal",
+                      mfs_number: "01711111111",
+                      note: "Payout #509",
+                    },
+                    null,
+                    2
+                  ),
+                },
+                url: "{{base_url}}/h2h/withdrawals",
+              },
+            },
+            {
+              name: "H2H: Track Transaction Status",
+              request: {
+                method: "GET",
+                header: [{ key: "X-API-Key", value: "{{secret_key}}" }],
+                url: "{{base_url}}/h2h/transactions/{{txn_reference}}",
               },
             },
           ],
@@ -726,7 +830,7 @@ export default function DevelopersPage() {
           <Card>
             <CardHeader
               title="Authorized Key"
-              subtitle="Sent as authorized_key in payment &amp; session API responses so your merchant panel can validate authenticity"
+              subtitle="Sent as authorized_key in payment initiation and secret-key verify responses so your merchant panel can validate authenticity"
               action={
                 <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-600/15">
                   Response Verification
@@ -802,7 +906,7 @@ export default function DevelopersPage() {
                         </div>
                       </div>
                       <p className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11.5px] text-emerald-900">
-                        Every payment initiation &amp; session response includes <code className="font-mono">authorized_key</code>. Match it against this key in your merchant panel to confirm the response is genuine.
+                        Payment initiation and secret-key <code className="font-mono">/developers/verify</code> responses include <code className="font-mono">authorized_key</code> (never the public checkout page). Match it against this key in your merchant panel to confirm the response is genuine.
                       </p>
                     </div>
                   );

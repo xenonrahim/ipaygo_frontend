@@ -58,7 +58,7 @@ export default function UsersPage() {
   // Create staff user form state
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("password123");
+  const [password, setPassword] = useState("");
   const [staffRole, setStaffRole] = useState<UserRole>("accountant");
   const [userErr, setUserErr] = useState<string | null>(null);
 
@@ -135,7 +135,7 @@ export default function UsersPage() {
       dispatch(notify({ tone: "success", title: `${name.trim()} added`, body: `Created as ${roleStyle(staffRole).label}.` }));
       setName("");
       setEmail("");
-      setPassword("password123");
+      setPassword("");
       setCreateUserOpen(false);
     } catch (err: unknown) {
       const e = err as { data?: { error?: string } };

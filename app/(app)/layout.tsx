@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { AuthenticatedShell } from "./AuthenticatedShell";
 
 export const instant = false;
@@ -7,5 +8,9 @@ export default function AuthenticatedLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <AuthenticatedShell>{children}</AuthenticatedShell>;
+  return (
+    <Suspense fallback={null}>
+      <AuthenticatedShell>{children}</AuthenticatedShell>
+    </Suspense>
+  );
 }

@@ -49,7 +49,7 @@ export function CreateAccountDrawer({
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("password123");
+  const [password, setPassword] = useState("");
   const [role, setRole] = useState<UserRole>(isPartner ? "agent" : defaultRole ?? "partner");
   const [partnerId, setPartnerId] = useState("");
 
@@ -75,7 +75,7 @@ export function CreateAccountDrawer({
     if (open) {
       setName("");
       setEmail("");
-      setPassword("password123");
+      setPassword(randomPassword());
       setRole(isPartner ? "agent" : defaultRole ?? "partner");
       setPartnerId("");
       setKycBusiness("");

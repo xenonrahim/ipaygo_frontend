@@ -96,6 +96,10 @@ export function RequestDrawer({
       setError("Enter an amount greater than zero.");
       return;
     }
+    if (direction === "withdraw" && ["bkash", "nagad", "rocket"].includes(method) && !mfsNumber.trim()) {
+      setError("Enter the receiver MFS number for withdrawal.");
+      return;
+    }
     if (direction === "withdraw" && !asDraft && target && amt > target.balance + target.credit_limit) {
       setError(
         `Insufficient available balance (৳${(target.balance + target.credit_limit).toLocaleString()} available).`
@@ -229,14 +233,18 @@ export function RequestDrawer({
           />
         </Field>
 
-        <Field label="Agent / Partner MFS number" hint="links cash point">
+        <Field
+          label={direction === "withdraw" ? "Receiver MFS number" : "Agent / Partner MFS number"}
+          hint={direction === "withdraw" ? "destination number" : "links cash point"}
+          required={direction === "withdraw" && ["bkash", "nagad", "rocket"].includes(method)}
+        >
           <Input
             value={mfsNumber}
             onChange={(e) => setMfsNumber(e.target.value)}
             placeholder="017XXXXXXXX (bKash / Nagad / Rocket)"
             className="font-mono"
           />
-          {mfsNumber.trim().length >= 5 && (
+          {direction === "deposit" && mfsNumber.trim().length >= 5 && (
             <div className="mt-1.5">
               {lookupState.isFetching ? (
                 <p className="text-[12px] text-slate-400">Looking up cash point…</p>
@@ -285,9 +293,9 @@ export function RequestDrawer({
           {["bkash", "nagad", "rocket"].includes(method) && (
             <Field label="MFS Type" required>
               <Select value={mfsType} onChange={(e) => setMfsType(e.target.value as MFSType)}>
-                <option value="personal">Personal</option>
-                <option value="merchant">Merchant</option>
-                <option value="agent">Agent</option>
+                <option value="personal">{direction === "withdraw" ? "Personal (Send Money)" : "Personal"}</option>
+                {direction === "deposit" && <option value="merchant">Merchant</option>}
+                <option value="agent">{direction === "withdraw" ? "Agent (Cash In)" : "Agent"}</option>
               </Select>
             </Field>
           )}

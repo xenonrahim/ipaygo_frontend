@@ -42,16 +42,11 @@ export default function BrandSettingsPage() {
   const { data, isLoading } = useGetBrandSettingsQuery();
   const [saveBrand, { isLoading: saving }] = useSaveBrandSettingsMutation();
 
-  const [form, setForm] = useState<BrandSettings>(DEFAULT_BRAND);
-
-  useEffect(() => {
-    if (data?.brand) {
-      setForm({ ...DEFAULT_BRAND, ...data.brand });
-    }
-  }, [data]);
+  const [draft, setDraft] = useState<Partial<BrandSettings> | null>(null);
+  const form: BrandSettings = { ...DEFAULT_BRAND, ...data?.brand, ...draft };
 
   const setField = <K extends keyof BrandSettings>(key: K, val: BrandSettings[K]) => {
-    setForm((prev) => ({ ...prev, [key]: val }));
+    setDraft((prev) => ({ ...(prev ?? {}), [key]: val }));
   };
 
   const handleLogoUpload = async (file?: File | null) => {

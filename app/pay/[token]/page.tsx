@@ -301,13 +301,24 @@ function HostedCheckoutInner() {
                 Payment failed
               </p>
               <p className="mt-1 text-[13px] text-slate-500">
-                This payment request was rejected or cancelled.
+                We could not verify this payment, or it was rejected.
               </p>
               {session.trx_id && (
                 <p className="mt-2 font-mono text-[12px] text-slate-500">
                   TrxID: {session.trx_id}
                 </p>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setTrxId("");
+                  setSubmitErr(null);
+                  setSession({ ...session, status: "initiated" });
+                }}
+                className="mt-5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Try again with the correct TrxID
+              </button>
             </div>
           ) : (
             /* Initiated Checkout Form */
@@ -341,25 +352,27 @@ function HostedCheckoutInner() {
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-4 p-6">
-                <div className="rounded-xl border border-line bg-sunken/40 p-4">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                    Send money / cash-in to this {ch?.label} number
-                  </p>
-                  <div className="mt-1.5 flex items-center justify-between gap-2">
-                    <span className="font-mono text-[18px] font-bold tracking-wide text-slate-900">
-                      {session.mfs_number}
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      icon={<Icon.Copy width={13} height={13} />}
-                      onClick={copyNumber}
-                    >
-                      {copiedNum ? "Copied" : "Copy"}
-                    </Button>
+                {session.mfs_number && (
+                  <div className="rounded-xl border border-line bg-sunken/40 p-4">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                      Send money / cash-in to this {ch?.label} number
+                    </p>
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="font-mono text-[18px] font-bold tracking-wide text-slate-900">
+                        {session.mfs_number}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        icon={<Icon.Copy width={13} height={13} />}
+                        onClick={copyNumber}
+                      >
+                        {copiedNum ? "Copied" : "Copy"}
+                      </Button>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <Field
                   label="Transaction ID (TrxID)"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icons";
 import { Modal } from "@/components/ui/Modal";
@@ -16,11 +16,8 @@ export function GatewayIframe({
   title?: string;
   heightClass?: string;
 }) {
-  const [iframeLoading, setIframeLoading] = useState(true);
-
-  useEffect(() => {
-    setIframeLoading(true);
-  }, [src]);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const iframeLoading = loadedSrc !== src;
 
   return (
     <div className="relative overflow-hidden rounded-xl border border-line bg-canvas">
@@ -45,7 +42,7 @@ export function GatewayIframe({
         key={src}
         src={src}
         title={title}
-        onLoad={() => setIframeLoading(false)}
+        onLoad={() => setLoadedSrc(src)}
         className={cn(
           heightClass,
           "w-full border-0 transition-opacity duration-200",

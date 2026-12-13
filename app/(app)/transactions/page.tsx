@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useAppDispatch, usePermissions } from "@/store/hooks";
+import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
 import {
   useApproveTransactionMutation,
@@ -101,35 +101,38 @@ export default function TransactionsPage() {
   const [cacheReady, setCacheReady] = useState(false);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(FILTER_CACHE_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw) as Partial<{
-          statusF: StatusTabValue;
-          kind: TxnKind | "";
-          txnType: "credit" | "debit" | "";
-          roleF: string;
-          methodF: string;
-          accountF: string;
-          dateFrom: string;
-          dateTo: string;
-          query: string;
-        }>;
-        if (saved.statusF !== undefined) setStatusF(saved.statusF);
-        if (saved.kind !== undefined) setKind(saved.kind);
-        if (saved.txnType !== undefined) setTxnType(saved.txnType);
-        if (saved.roleF !== undefined) setRoleF(saved.roleF);
-        if (saved.methodF !== undefined) setMethodF(saved.methodF);
-        if (saved.accountF !== undefined) setAccountF(saved.accountF);
-        if (saved.dateFrom !== undefined) setDateFrom(saved.dateFrom);
-        if (saved.dateTo !== undefined) setDateTo(saved.dateTo);
-        if (saved.query !== undefined) setQuery(saved.query);
+    const t = setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(FILTER_CACHE_KEY);
+        if (raw) {
+          const saved = JSON.parse(raw) as Partial<{
+            statusF: StatusTabValue;
+            kind: TxnKind | "";
+            txnType: "credit" | "debit" | "";
+            roleF: string;
+            methodF: string;
+            accountF: string;
+            dateFrom: string;
+            dateTo: string;
+            query: string;
+          }>;
+          if (saved.statusF !== undefined) setStatusF(saved.statusF);
+          if (saved.kind !== undefined) setKind(saved.kind);
+          if (saved.txnType !== undefined) setTxnType(saved.txnType);
+          if (saved.roleF !== undefined) setRoleF(saved.roleF);
+          if (saved.methodF !== undefined) setMethodF(saved.methodF);
+          if (saved.accountF !== undefined) setAccountF(saved.accountF);
+          if (saved.dateFrom !== undefined) setDateFrom(saved.dateFrom);
+          if (saved.dateTo !== undefined) setDateTo(saved.dateTo);
+          if (saved.query !== undefined) setQuery(saved.query);
+        }
+      } catch {
+        // ignore corrupted cache
+      } finally {
+        setCacheReady(true);
       }
-    } catch {
-      // ignore corrupted cache
-    } finally {
-      setCacheReady(true);
-    }
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
@@ -159,9 +162,11 @@ export default function TransactionsPage() {
     { skip: !canRead }
   );
 
+  const sessionToken = useAppSelector((s) => s.auth.token);
+
   // Event-driven WebSocket stream (zero periodic DB polling)
   useEffect(() => {
-    if (!canRead) return;
+    if (!canRead || !sessionToken) return;
     const apiBase =
       process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8080";
     const wsUrl = apiBase.replace(/^http/, "ws") + "/api/ws/transactions";
@@ -172,7 +177,9 @@ export default function TransactionsPage() {
 
     const connect = () => {
       try {
-        ws = new WebSocket(wsUrl);
+        // Browsers cannot send an Authorization header on WebSockets, so the
+        // session token travels as the subprotocol (kept out of URLs and logs).
+        ws = new WebSocket(wsUrl, ["bearer", sessionToken]);
         ws.onmessage = (ev) => {
           try {
             const msg = JSON.parse(ev.data) as { type?: string };
@@ -200,7 +207,7 @@ export default function TransactionsPage() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [canRead, refetch]);
+  }, [canRead, refetch, sessionToken]);
 
   const advancedFilterCount = [
     kind,

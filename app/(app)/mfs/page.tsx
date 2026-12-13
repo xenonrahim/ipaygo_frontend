@@ -131,6 +131,14 @@ export default function MfsPage() {
   const [limitEditAcc, setLimitEditAcc] = useState<MFSAccount | null>(null);
   const [limitDraft, setLimitDraft] = useState<NumberLimit>(FALLBACK_LIMIT);
 
+  const providerLogos = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const p of providersData?.providers ?? []) {
+      if (p.logo_url) map[p.code] = p.logo_url;
+    }
+    return map;
+  }, [providersData]);
+
   const getOpDefaults = (pCode: string, chType: MFSType = accountType): NumberLimit => {
     const found = (providersData?.providers ?? []).find((x) => x.code === pCode);
     if (!found) return FALLBACK_LIMIT;
@@ -549,7 +557,7 @@ export default function MfsPage() {
           <div className="h-scroll overflow-x-auto">
             <table className={cn("w-full border-collapse text-left", isSelfAgent ? "min-w-[680px]" : "min-w-[880px]")}>
               <thead>
-                <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+                <tr className="border-b border-line bg-slate-50/80 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
                   <th className="whitespace-nowrap px-5 py-3">MFS Number</th>
                   <th className="whitespace-nowrap px-4 py-3">Provider</th>
                   {!isSelfAgent && <th className="whitespace-nowrap px-4 py-3">Owner</th>}
@@ -560,9 +568,10 @@ export default function MfsPage() {
                   <th className="whitespace-nowrap px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line-soft">
+              <tbody className="divide-y divide-line-soft bg-white">
                 {pg.slice.map((acc) => {
                   const ps = MFS_PROVIDER_STYLE[acc.provider] ?? MFS_PROVIDER_STYLE.bkash;
+                  const logoUrl = providerLogos[acc.provider];
                   const rs = roleStyle(acc.owner_role ?? "agent");
                   const busy = busyId === acc.id;
                   const live = liveBalances[acc.id];
@@ -573,19 +582,28 @@ export default function MfsPage() {
                     dailyLimit: String(acc.daily_limit ?? 200000),
                   };
                   return (
-                    <tr key={acc.id} className={cn("transition-colors hover:bg-slate-50/70", !acc.is_active && "opacity-70")}>
+                    <tr key={acc.id} className={cn("align-middle transition-colors hover:bg-slate-50/80", !acc.is_active && "opacity-70")}>
                       <td className="whitespace-nowrap px-5 py-3.5">
-                        <p className="font-mono text-[13.5px] font-semibold text-slate-900">{acc.number}</p>
+                        <p className="font-mono text-[13.5px] font-semibold tracking-tight text-slate-900">{acc.number}</p>
                         {acc.label && <p className="mt-0.5 text-[11.5px] text-slate-500">{acc.label}</p>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5">
-                        <div className="flex items-center gap-1.5">
-                          <Badge className={ps.cls} dot={ps.dot}>
-                            {ps.label}
-                          </Badge>
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase text-slate-600">
-                            {mfsTypeLabel(acc.account_type)}
-                          </span>
+                        <div className="flex items-center gap-2">
+                          {logoUrl ? (
+                            <img
+                              src={logoUrl}
+                              alt={ps.label}
+                              className="h-6 w-6 shrink-0 rounded-md border border-line-soft bg-white object-contain p-0.5"
+                            />
+                          ) : null}
+                          <div className="flex items-center gap-1.5">
+                            <Badge className={ps.cls} dot={logoUrl ? undefined : ps.dot}>
+                              {ps.label}
+                            </Badge>
+                            <span className="rounded-md border border-line-soft bg-slate-50 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-slate-600">
+                              {mfsTypeLabel(acc.account_type)}
+                            </span>
+                          </div>
                         </div>
                       </td>
                       {!isSelfAgent && (

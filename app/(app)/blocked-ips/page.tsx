@@ -43,9 +43,7 @@ export default function BlockedIPsPage() {
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
 
-  if (!user) return null;
-
-  const blockedIPs = blockedData?.blocked_ips ?? [];
+  const blockedIPs = useMemo(() => blockedData?.blocked_ips ?? [], [blockedData]);
   const paymentIPs = paymentIPsData?.payment_ips ?? [];
   const blockedSet = useMemo(() => new Set(blockedIPs.map((b) => b.ip)), [blockedIPs]);
 
@@ -67,6 +65,8 @@ export default function BlockedIPsPage() {
       );
     });
   }, [blockedIPs, search, sourceFilter]);
+
+  if (!user) return null;
 
   const handleBlockIP = async (ip: string, reason?: string, durSec?: number, userName?: string) => {
     const clean = ip.trim();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
@@ -63,7 +63,7 @@ const KYC_BADGE: Record<KYCStatus, { label: string; cls: string; dot: string }> 
   rejected: { label: "KYC Rejected", cls: "bg-rose-50 text-rose-700 ring-rose-600/20", dot: "bg-rose-500" },
 };
 
-export default function ProfilePage() {
+function ProfilePageInner() {
   const params = useParams();
   const pathname = usePathname();
   const router = useRouter();
@@ -781,5 +781,13 @@ export default function ProfilePage() {
         />
       )}
     </>
+  );
+}
+
+export default function ProfilePage() {
+  return (
+    <Suspense fallback={null}>
+      <ProfilePageInner />
+    </Suspense>
   );
 }

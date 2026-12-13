@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAppSelector } from "@/store/hooks";
 import type { MFSProvider, MFSType } from "@/store/apiSlice";
@@ -27,7 +27,13 @@ export default function DemoPaymentPage() {
   const [demoAmount, setDemoAmount] = useState("1100");
   const [demoMethod, setDemoMethod] = useState<MFSProvider>("bkash");
   const [demoType, setDemoType] = useState<MFSType>("agent");
-  const [demoReference, setDemoReference] = useState(() => makeUniqueRef());
+  const [demoReference, setDemoReference] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDemoReference((prev) => prev || makeUniqueRef());
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
   const [demoNote, setDemoNote] = useState("Public Demo Checkout");
   const [demoErr, setDemoErr] = useState<string | null>(null);
   const [demoIframePath, setDemoIframePath] = useState<string | null>(null);
@@ -71,7 +77,6 @@ export default function DemoPaymentPage() {
     setDemoIframePath(null);
     setResponseJson(null);
     setResponseStatus(null);
-    setModalOpen(true);
     setInitiatingDemo(true);
     try {
       const res = await fetch(`${apiBase}/api/payments/demo`, {
@@ -89,6 +94,7 @@ export default function DemoPaymentPage() {
         throw new Error(data.error || "Could not initiate demo payment.");
       }
       setDemoIframePath(data.payment_path);
+      setModalOpen(true);
     } catch (err: unknown) {
       setDemoErr(
         err instanceof Error ? err.message : "Could not initiate demo payment."

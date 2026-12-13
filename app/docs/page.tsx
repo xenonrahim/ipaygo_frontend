@@ -7,8 +7,32 @@ import { Icon, Logo } from "@/components/ui/Icons";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 
-type DocAction = "payment" | "balance" | "withdraw";
+type DocMode = "direct" | "h2h";
+type DocAction =
+  | "hosted_initiate"
+  | "h2h_methods"
+  | "h2h_initiate"
+  | "h2h_submit"
+  | "h2h_status"
+  | "h2h_withdraw"
+  | "h2h_txn_status"
+  | "payment"
+  | "balance"
+  | "withdraw"
+  | "txn_status";
 type DocLang = "curl" | "node" | "php";
+
+interface EndpointDef {
+  id: DocAction;
+  mode: DocMode;
+  method: "GET" | "POST";
+  path: string;
+  title: string;
+  summary: string;
+  params: ParamDef[];
+  body?: Record<string, unknown>;
+  response: Record<string, unknown>;
+}
 
 interface ParamDef {
   name: string;
@@ -17,18 +41,237 @@ interface ParamDef {
   desc: string;
 }
 
-const ENDPOINTS: {
-  id: DocAction;
-  method: "GET" | "POST";
-  path: string;
-  title: string;
-  summary: string;
-  params: ParamDef[];
-  body?: Record<string, unknown>;
-  response: Record<string, unknown>;
-}[] = [
+const ENDPOINTS: EndpointDef[] = [
+  {
+    id: "hosted_initiate",
+    mode: "direct",
+    method: "POST",
+    path: "/api/h2h/payments/initiate",
+    title: "Hosted Page: Create session",
+    summary:
+      "Universal Hosted Checkout: Create a payment session using your X-API-Key and redirect or iframe-embed the returned payment_path (/pay/{token}) in your merchant panel. Fails with 422 if no online MFS SIM is ready.",
+    params: [
+      { name: "amount", type: "number", required: true, desc: "Whole number amount in BDT (must be >= 1)." },
+      { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
+      { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent." },
+      { name: "reference", type: "string", required: false, desc: "Unique merchant order reference." },
+      { name: "note", type: "string", required: false, desc: "Order note or customer description." },
+      { name: "redirect_url", type: "string", required: false, desc: "URL to redirect customer after payment completes." },
+    ],
+    body: {
+      amount: 1100,
+      method: "bkash",
+      mfs_type: "agent",
+      reference: "ORDER-1001",
+      note: "Order #1001",
+      redirect_url: "https://yoursite.com/payment/success",
+    },
+    response: {
+      ok: true,
+      payment: {
+        token: "pay_9f8a7b6c5d4e",
+        reference: "ORDER-1001",
+        amount: 1100,
+        method: "bkash",
+        mfs_type: "agent",
+        mfs_number: "017XXXXXXXX",
+        status: "initiated",
+        test_mode: false,
+        payment_path: "/pay/pay_9f8a7b6c5d4e",
+      },
+    },
+  },
+  {
+    id: "h2h_methods",
+    mode: "h2h",
+    method: "GET",
+    path: "/api/h2h/methods",
+    title: "H2H: Available methods & numbers",
+    summary:
+      "Host-to-Host Step 1: Fetch currently online MFS channels (bkash, nagad, rocket) along with their active online SIM numbers before creating a payment.",
+    params: [],
+    response: {
+      ok: true,
+      methods: [
+        {
+          method: "bkash",
+          mfs_type: "agent",
+          numbers: ["017XXXXXXXX"],
+          available: 1,
+        },
+        {
+          method: "nagad",
+          mfs_type: "personal",
+          numbers: ["018XXXXXXXX"],
+          available: 1,
+        },
+      ],
+    },
+  },
+  {
+    id: "h2h_initiate",
+    mode: "h2h",
+    method: "POST",
+    path: "/api/h2h/payments/initiate",
+    title: "H2H: Initiate payment",
+    summary:
+      "Host-to-Host Step 2: Create a payment session for the selected method (optionally pass mfs_number from /api/h2h/methods) and receive JSON data to render on your own UI. Fails with 422 if no online MFS SIM is ready.",
+    params: [
+      { name: "amount", type: "number", required: true, desc: "Whole number amount in BDT (must be >= 1)." },
+      { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
+      { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent." },
+      { name: "mfs_number", type: "string", required: false, desc: "Optional specific online number from GET /api/h2h/methods." },
+      { name: "reference", type: "string", required: false, desc: "Unique merchant order reference." },
+      { name: "note", type: "string", required: false, desc: "Order note or customer description." },
+    ],
+    body: {
+      amount: 1100,
+      method: "bkash",
+      mfs_type: "agent",
+      reference: "ORDER-1001",
+      note: "Order #1001",
+    },
+    response: {
+      ok: true,
+      payment: {
+        token: "pay_9f8a7b6c5d4e",
+        reference: "ORDER-1001",
+        amount: 1100,
+        method: "bkash",
+        mfs_type: "agent",
+        mfs_number: "017XXXXXXXX",
+        status: "initiated",
+        test_mode: false,
+        merchant_name: "Acme Merchant",
+        payment_path: "/pay/pay_9f8a7b6c5d4e",
+      },
+    },
+  },
+  {
+    id: "h2h_submit",
+    mode: "h2h",
+    method: "POST",
+    path: "/api/h2h/payments/submit",
+    title: "H2H: Submit TrxID",
+    summary:
+      "Host-to-Host: Submit the customer's MFS Transaction ID (TrxID) collected on your own UI to verify and complete the payment.",
+    params: [
+      { name: "token", type: "string", required: false, desc: "Payment token from initiate (required if reference is omitted)." },
+      { name: "reference", type: "string", required: false, desc: "Payment reference (alternative to token)." },
+      { name: "trx_id", type: "string", required: true, desc: "Customer's MFS Transaction ID (TrxID)." },
+    ],
+    body: {
+      token: "pay_9f8a7b6c5d4e",
+      trx_id: "TRX987654321",
+    },
+    response: {
+      ok: true,
+      payment: {
+        token: "pay_9f8a7b6c5d4e",
+        reference: "ORDER-1001",
+        amount: 1100,
+        method: "bkash",
+        mfs_type: "agent",
+        mfs_number: "017XXXXXXXX",
+        status: "verifying",
+        trx_id: "TRX987654321",
+        test_mode: false,
+      },
+    },
+  },
+  {
+    id: "h2h_status",
+    mode: "h2h",
+    method: "GET",
+    path: "/api/h2h/payments/{token}",
+    title: "H2H: Check status",
+    summary:
+      "Host-to-Host: Query live payment status and details by token or reference.",
+    params: [],
+    response: {
+      ok: true,
+      payment: {
+        token: "pay_9f8a7b6c5d4e",
+        reference: "ORDER-1001",
+        amount: 1100,
+        method: "bkash",
+        mfs_type: "agent",
+        mfs_number: "017XXXXXXXX",
+        status: "completed",
+        trx_id: "TRX987654321",
+        test_mode: false,
+      },
+    },
+  },
+  {
+    id: "h2h_withdraw",
+    mode: "h2h",
+    method: "POST",
+    path: "/api/h2h/withdrawals",
+    title: "H2H: Request withdrawal",
+    summary:
+      "Request an MFS payout (Personal = Send Money, Agent = Cash In). Returns immediately with status: \"processing\" while auto-payout and history verification run (or stays held if no online SIM is ready).",
+    params: [
+      { name: "amount", type: "number", required: true, desc: "Whole number payout amount in BDT." },
+      { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
+      { name: "mfs_type", type: "string", required: false, desc: "Receiver type: personal (default) or agent." },
+      { name: "mfs_number", type: "string", required: true, desc: "Receiver mobile money number." },
+      { name: "note", type: "string", required: false, desc: "Internal payout reference." },
+    ],
+    body: {
+      amount: 2500,
+      method: "bkash",
+      mfs_type: "personal",
+      mfs_number: "01711111111",
+      note: "Payout #509",
+    },
+    response: {
+      ok: true,
+      balance: 46000,
+      held: 2537.5,
+      transaction: {
+        id: 1043,
+        reference: "WDL-261213-000105",
+        kind: "withdrawal",
+        status: "processing",
+        amount: 2500,
+        charge_amount: 37.5,
+        method: "bkash",
+        mfs_type: "personal",
+        mfs_number: "01711111111",
+        created_at: "2026-12-13T15:30:00Z",
+      },
+    },
+  },
+  {
+    id: "h2h_txn_status",
+    mode: "h2h",
+    method: "GET",
+    path: "/api/h2h/transactions/{reference}",
+    title: "H2H: Track withdrawal / txn status",
+    summary:
+      "Poll live status of any withdrawal or deposit by reference (processing → completed or rejected) after receiving the initial processing response.",
+    params: [],
+    response: {
+      ok: true,
+      transaction: {
+        id: 1043,
+        reference: "WDL-261213-000105",
+        kind: "withdrawal",
+        status: "completed",
+        amount: 2500,
+        charge_amount: 37.5,
+        method: "bkash",
+        mfs_type: "personal",
+        mfs_number: "01711111111",
+        review_note: "Auto-verified payout · TrxID: CJK9823410",
+        settled_at: "2026-12-13T15:30:06Z",
+      },
+    },
+  },
   {
     id: "payment",
+    mode: "direct",
     method: "POST",
     path: "/api/users/{merchant_id}/deposit",
     title: "Create payment",
@@ -67,6 +310,7 @@ const ENDPOINTS: {
   },
   {
     id: "balance",
+    mode: "direct",
     method: "GET",
     path: "/api/auth/me",
     title: "Check merchant balance",
@@ -87,6 +331,7 @@ const ENDPOINTS: {
   },
   {
     id: "withdraw",
+    mode: "direct",
     method: "POST",
     path: "/api/users/{merchant_id}/withdraw",
     title: "Create payout / withdraw",
@@ -112,12 +357,40 @@ const ENDPOINTS: {
         id: 1043,
         reference: "WDL-261212-000105",
         kind: "withdrawal",
-        status: "pending",
+        status: "processing",
         amount: 2500,
+        charge_amount: 37.5,
         method: "nagad",
         mfs_type: "personal",
+        mfs_number: "01800000000",
         created_at: "2026-12-12T14:32:00Z",
       },
+    },
+  },
+  {
+    id: "txn_status",
+    mode: "direct",
+    method: "GET",
+    path: "/api/transactions?q={reference}",
+    title: "Track withdrawal / txn status",
+    summary:
+      "Check live status of a withdrawal or deposit by reference (processing → completed / rejected) using your Bearer token.",
+    params: [],
+    response: {
+      transactions: [
+        {
+          id: 1043,
+          reference: "WDL-261212-000105",
+          kind: "withdrawal",
+          status: "completed",
+          amount: 2500,
+          charge_amount: 37.5,
+          method: "nagad",
+          mfs_type: "personal",
+          mfs_number: "01800000000",
+          review_note: "Auto-verified payout · TrxID: CJK9823410",
+        },
+      ],
     },
   },
 ];
@@ -141,38 +414,47 @@ const ERROR_CODES = [
   { code: "400", label: "Bad Request", desc: "Missing required fields or invalid amount/channel format." },
   { code: "401", label: "Unauthorized", desc: "Invalid or missing Bearer token / client key." },
   { code: "403", label: "Forbidden", desc: "Account inactive, KYC unverified, or insufficient permissions." },
-  { code: "422", label: "Unprocessable", desc: "Insufficient available balance for withdrawal." },
+  { code: "422", label: "Unprocessable", desc: "No online MFS SIM is ready for the requested channel, or insufficient available balance for withdrawal." },
 ];
 
 export default function PublicDevelopersPage() {
   const { token, hydrated } = useAppSelector((s) => s.auth);
-  const [docAction, setDocAction] = useState<DocAction>("payment");
+  const [docMode, setDocMode] = useState<DocMode>("direct");
+  const [docAction, setDocAction] = useState<DocAction>("hosted_initiate");
   const [docLang, setDocLang] = useState<DocLang>("curl");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const activeEp = ENDPOINTS.find((e) => e.id === docAction) ?? ENDPOINTS[0];
+  const visibleEndpoints = ENDPOINTS.filter((e) => e.mode === docMode);
+  const activeEp = visibleEndpoints.find((e) => e.id === docAction) ?? visibleEndpoints[0];
+
+  const switchMode = (mode: DocMode) => {
+    setDocMode(mode);
+    const first = ENDPOINTS.find((e) => e.mode === mode);
+    if (first) setDocAction(first.id);
+  };
   const baseUrl = "https://gateway.yourdomain.com";
+
+  const isH2H = activeEp.id.startsWith("h2h_") || activeEp.id === "hosted_initiate";
 
   const snippet = (() => {
     if (docLang === "curl") {
+      const authLines = isH2H
+        ? `  -H "X-API-Key: sk_live_your_secret_key"`
+        : `  -H "Authorization: Bearer sk_live_your_secret_key" \\\n  -H "X-Client-Key: pk_live_your_publishable_key"`;
       if (activeEp.method === "GET") {
-        return `curl -X GET "${baseUrl}${activeEp.path}" \\
-  -H "Authorization: Bearer sk_live_your_secret_key" \\
-  -H "X-Client-Key: pk_live_your_publishable_key"`;
+        return `curl -X GET "${baseUrl}${activeEp.path}" \\\n${authLines}`;
       }
-      return `curl -X POST "${baseUrl}${activeEp.path}" \\
-  -H "Authorization: Bearer sk_live_your_secret_key" \\
-  -H "X-Client-Key: pk_live_your_publishable_key" \\
-  -H "Content-Type: application/json" \\
-  -d '${JSON.stringify(activeEp.body, null, 2)}'`;
+      return `curl -X POST "${baseUrl}${activeEp.path}" \\\n${authLines} \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(activeEp.body, null, 2)}'`;
     }
     if (docLang === "node") {
+      const authObj = isH2H
+        ? `    "X-API-Key": "sk_live_your_secret_key",`
+        : `    "Authorization": "Bearer sk_live_your_secret_key",\n    "X-Client-Key": "pk_live_your_publishable_key",`;
       if (activeEp.method === "GET") {
         return `const res = await fetch("${baseUrl}${activeEp.path}", {
   method: "GET",
   headers: {
-    "Authorization": "Bearer sk_live_your_secret_key",
-    "X-Client-Key": "pk_live_your_publishable_key",
+${authObj}
   },
 });
 const data = await res.json();`;
@@ -180,21 +462,22 @@ const data = await res.json();`;
       return `const res = await fetch("${baseUrl}${activeEp.path}", {
   method: "POST",
   headers: {
-    "Authorization": "Bearer sk_live_your_secret_key",
-    "X-Client-Key": "pk_live_your_publishable_key",
+${authObj}
     "Content-Type": "application/json",
   },
   body: JSON.stringify(${JSON.stringify(activeEp.body, null, 2)}),
 });
 const data = await res.json();`;
     }
+    const phpAuth = isH2H
+      ? `    "X-API-Key: sk_live_your_secret_key",`
+      : `    "Authorization: Bearer sk_live_your_secret_key",\n    "X-Client-Key: pk_live_your_publishable_key",`;
     if (activeEp.method === "GET") {
       return `$ch = curl_init("${baseUrl}${activeEp.path}");
 curl_setopt_array($ch, [
   CURLOPT_RETURNTRANSFER => true,
   CURLOPT_HTTPHEADER => [
-    "Authorization: Bearer sk_live_your_secret_key",
-    "X-Client-Key: pk_live_your_publishable_key",
+${phpAuth}
   ],
 ]);
 $response = json_decode(curl_exec($ch), true);`;
@@ -204,8 +487,7 @@ curl_setopt_array($ch, [
   CURLOPT_POST => true,
   CURLOPT_RETURNTRANSFER => true,
   CURLOPT_HTTPHEADER => [
-    "Authorization: Bearer sk_live_your_secret_key",
-    "X-Client-Key: pk_live_your_publishable_key",
+${phpAuth}
     "Content-Type: application/json",
   ],
   CURLOPT_POSTFIELDS => json_encode(${JSON.stringify(activeEp.body, null, 2)}),
@@ -333,6 +615,60 @@ $response = json_decode(curl_exec($ch), true);`;
 
           {/* Right Documentation Sections */}
           <div className="space-y-8 lg:col-span-9">
+            {/* Integration Modes Overview */}
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => switchMode("direct")}
+                className="text-left cursor-pointer"
+              >
+                <Card
+                  className={cn(
+                    "h-full p-5 transition-all",
+                    docMode === "direct"
+                      ? "border-brand-300 ring-2 ring-brand-500/15"
+                      : "hover:border-slate-300"
+                  )}
+                >
+                  <Badge className="mb-2 bg-brand-50 text-brand-700 ring-brand-600/15">
+                    Mode 1 · Direct Payment (Hosted Page)
+                  </Badge>
+                  <h3 className="text-[15.5px] font-semibold text-slate-900">
+                    Universal Merchant Payment Page
+                  </h3>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600">
+                    Create a session via <code className="font-mono text-slate-800">POST /api/h2h/payments/initiate</code>{" "}
+                    and redirect or embed <code className="font-mono text-slate-800">/pay/&#123;token&#125;</code> inside your merchant panel.
+                  </p>
+                </Card>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("h2h")}
+                className="text-left cursor-pointer"
+              >
+                <Card
+                  className={cn(
+                    "h-full p-5 transition-all",
+                    docMode === "h2h"
+                      ? "border-emerald-300 ring-2 ring-emerald-500/15"
+                      : "hover:border-slate-300"
+                  )}
+                >
+                  <Badge className="mb-2 bg-emerald-50 text-emerald-700 ring-emerald-600/15">
+                    Mode 2 · H2H API (Custom UI)
+                  </Badge>
+                  <h3 className="text-[15.5px] font-semibold text-slate-900">
+                    Host-to-Host Direct JSON API
+                  </h3>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600">
+                    Fetch online methods &amp; numbers via <code className="font-mono text-slate-800">GET /api/h2h/methods</code>,
+                    create payment, show <code className="font-mono text-slate-800">mfs_number</code> in your UI, and submit TrxID.
+                  </p>
+                </Card>
+              </button>
+            </section>
+
             {/* 1. Authentication */}
             <section id="authentication" className="scroll-mt-22">
               <Card className="p-5 sm:p-6">
@@ -355,18 +691,48 @@ Content-Type: application/json`}</pre>
 
             {/* 2. API Endpoints */}
             <section id="endpoints" className="scroll-mt-22 space-y-4">
-              <div>
-                <h2 className="text-[18px] font-semibold text-slate-900">
-                  2. API Endpoints
-                </h2>
-                <p className="mt-1 text-[13.5px] text-slate-500">
-                  Select an endpoint to inspect parameters, code examples, and response format.
-                </p>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <h2 className="text-[18px] font-semibold text-slate-900">
+                    2. API Endpoints
+                  </h2>
+                  <p className="mt-1 text-[13.5px] text-slate-500">
+                    Switch between Direct Payment and H2H tabs to inspect parameters and examples.
+                  </p>
+                </div>
+
+                {/* Top-Level Mode Tabs */}
+                <div className="inline-flex rounded-xl border border-line bg-sunken/70 p-1">
+                  <button
+                    type="button"
+                    onClick={() => switchMode("direct")}
+                    className={cn(
+                      "cursor-pointer rounded-lg px-3.5 py-1.5 text-[12.5px] font-semibold transition-all",
+                      docMode === "direct"
+                        ? "bg-white text-brand-700 shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    )}
+                  >
+                    Direct Payment
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchMode("h2h")}
+                    className={cn(
+                      "cursor-pointer rounded-lg px-3.5 py-1.5 text-[12.5px] font-semibold transition-all",
+                      docMode === "h2h"
+                        ? "bg-white text-emerald-700 shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    )}
+                  >
+                    H2H API
+                  </button>
+                </div>
               </div>
 
               {/* Endpoint Picker Tabs */}
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                {ENDPOINTS.map((ep) => {
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {visibleEndpoints.map((ep) => {
                   const active = docAction === ep.id;
                   return (
                     <button
