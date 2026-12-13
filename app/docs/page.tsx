@@ -440,12 +440,16 @@ export default function PublicDevelopersPage() {
   const visibleEndpoints = ENDPOINTS.filter((e) => e.mode === docMode);
   const activeEp = visibleEndpoints.find((e) => e.id === docAction) ?? visibleEndpoints[0];
 
-  const switchMode = (mode: DocMode) => {
+  const switchMode = (mode: DocMode, scrollToEndpoints = false) => {
     setDocMode(mode);
     const first = ENDPOINTS.find((e) => e.mode === mode);
     if (first) setDocAction(first.id);
+    if (scrollToEndpoints && typeof document !== "undefined") {
+      document.getElementById("endpoints")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   };
-  const baseUrl = "https://gateway.yourdomain.com";
+  const baseUrl =
+    process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "https://gateway.yourdomain.com";
 
   const isH2H = true;
   const pubKeyExample =
@@ -663,83 +667,96 @@ $response = json_decode(curl_exec($ch), true);`;
 
           {/* Right Documentation Sections */}
           <div className="space-y-8 lg:col-span-9">
-            {/* Integration Modes Overview */}
-            <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <button
-                type="button"
-                onClick={() => switchMode("gateway")}
-                className="text-left cursor-pointer"
-              >
-                <Card
-                  className={cn(
-                    "h-full p-5 transition-all",
-                    docMode === "gateway"
-                      ? "border-brand-300 ring-2 ring-brand-500/15"
-                      : "hover:border-slate-300"
-                  )}
+            {/* Integration Modes Overview: Pay-In (2 options) vs Pay-Out (Withdrawals) */}
+            <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+              <div className="rounded-2xl border border-line bg-sunken/30 p-3.5 lg:col-span-8">
+                <p className="mb-2.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                  Accept Payments (Pay-In) · Choose 1 of 2 Ways
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => switchMode("gateway", true)}
+                    className="text-left cursor-pointer"
+                  >
+                    <Card
+                      className={cn(
+                        "h-full p-4 transition-all",
+                        docMode === "gateway"
+                          ? "border-brand-300 ring-2 ring-brand-500/15"
+                          : "hover:border-slate-300"
+                      )}
+                    >
+                      <Badge className="mb-2 bg-brand-50 text-brand-700 ring-brand-600/15">
+                        Option 1 · Payment Gateway
+                      </Badge>
+                      <h3 className="text-[14.5px] font-semibold text-slate-900">
+                        Universal Payment Gateway Page
+                      </h3>
+                      <p className="mt-1 text-[12px] leading-relaxed text-slate-600">
+                        Create a link via <code className="font-mono text-slate-800">POST /api/h2h/gateway/create</code>{" "}
+                        and redirect to <code className="font-mono text-slate-800">payment_url</code>.
+                      </p>
+                    </Card>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchMode("h2h", true)}
+                    className="text-left cursor-pointer"
+                  >
+                    <Card
+                      className={cn(
+                        "h-full p-4 transition-all",
+                        docMode === "h2h"
+                          ? "border-emerald-300 ring-2 ring-emerald-500/15"
+                          : "hover:border-slate-300"
+                      )}
+                    >
+                      <Badge className="mb-2 bg-emerald-50 text-emerald-700 ring-emerald-600/15">
+                        Option 2 · H2H API (Custom UI)
+                      </Badge>
+                      <h3 className="text-[14.5px] font-semibold text-slate-900">
+                        Host-to-Host Direct JSON API
+                      </h3>
+                      <p className="mt-1 text-[12px] leading-relaxed text-slate-600">
+                        Fetch numbers via <code className="font-mono text-slate-800">GET /api/h2h/methods</code>,
+                        initiate payment, and submit TrxID.
+                      </p>
+                    </Card>
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-amber-200/80 bg-amber-50/30 p-3.5 lg:col-span-4">
+                <p className="mb-2.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-amber-700/80">
+                  Send Money (Pay-Out)
+                </p>
+                <button
+                  type="button"
+                  onClick={() => switchMode("payouts", true)}
+                  className="h-[calc(100%-26px)] w-full text-left cursor-pointer"
                 >
-                  <Badge className="mb-2 bg-brand-50 text-brand-700 ring-brand-600/15">
-                    Mode 1 · Payment Gateway
-                  </Badge>
-                  <h3 className="text-[15px] font-semibold text-slate-900">
-                    Universal Payment Gateway Page
-                  </h3>
-                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600">
-                    Create a payment via <code className="font-mono text-slate-800">POST /api/h2h/gateway/create</code>{" "}
-                    and redirect to <code className="font-mono text-slate-800">payment_url</code>.
-                  </p>
-                </Card>
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode("h2h")}
-                className="text-left cursor-pointer"
-              >
-                <Card
-                  className={cn(
-                    "h-full p-5 transition-all",
-                    docMode === "h2h"
-                      ? "border-emerald-300 ring-2 ring-emerald-500/15"
-                      : "hover:border-slate-300"
-                  )}
-                >
-                  <Badge className="mb-2 bg-emerald-50 text-emerald-700 ring-emerald-600/15">
-                    Mode 2 · H2H API (Custom UI)
-                  </Badge>
-                  <h3 className="text-[15px] font-semibold text-slate-900">
-                    Host-to-Host Direct JSON API
-                  </h3>
-                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600">
-                    Fetch numbers via <code className="font-mono text-slate-800">GET /api/h2h/methods</code>,
-                    initiate payment, and submit TrxID.
-                  </p>
-                </Card>
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode("payouts")}
-                className="text-left cursor-pointer"
-              >
-                <Card
-                  className={cn(
-                    "h-full p-5 transition-all",
-                    docMode === "payouts"
-                      ? "border-amber-300 ring-2 ring-amber-500/15"
-                      : "hover:border-slate-300"
-                  )}
-                >
-                  <Badge className="mb-2 bg-amber-50 text-amber-800 ring-amber-600/15">
-                    Mode 3 · Withdraw &amp; Payouts
-                  </Badge>
-                  <h3 className="text-[15px] font-semibold text-slate-900">
-                    MFS Payouts &amp; Withdrawals
-                  </h3>
-                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600">
-                    Request MFS payouts via <code className="font-mono text-slate-800">POST /api/h2h/withdrawals</code>{" "}
-                    and track status.
-                  </p>
-                </Card>
-              </button>
+                  <Card
+                    className={cn(
+                      "h-full p-4 transition-all",
+                      docMode === "payouts"
+                        ? "border-amber-300 ring-2 ring-amber-500/20"
+                        : "hover:border-amber-300"
+                    )}
+                  >
+                    <Badge className="mb-2 bg-amber-50 text-amber-800 ring-amber-600/15">
+                      Withdraw &amp; Payouts
+                    </Badge>
+                    <h3 className="text-[14.5px] font-semibold text-slate-900">
+                      MFS Payouts &amp; Withdrawals
+                    </h3>
+                    <p className="mt-1 text-[12px] leading-relaxed text-slate-600">
+                      Send payouts via <code className="font-mono text-slate-800">POST /api/h2h/withdrawals</code>{" "}
+                      and track status.
+                    </p>
+                  </Card>
+                </button>
+              </div>
             </section>
 
             {/* 1. Authentication */}
