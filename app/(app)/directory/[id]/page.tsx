@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
 import { startImpersonation, type KYCStatus } from "@/store/authSlice";
@@ -65,10 +65,19 @@ const KYC_BADGE: Record<KYCStatus, { label: string; cls: string; dot: string }> 
 
 export default function ProfilePage() {
   const params = useParams();
+  const pathname = usePathname();
   const router = useRouter();
   const dispatch = useAppDispatch();
   const rawParam = decodeURIComponent(String(params?.id ?? "")).trim();
-  const numericParam = /^\d+$/.test(rawParam) ? Number(rawParam) : 0;
+  const idMatch = rawParam.match(/^(\d+)(?:-|$)/);
+  const numericParam = idMatch ? Number(idMatch[1]) : 0;
+  const routeRole = pathname.startsWith("/agents/")
+    ? "agent"
+    : pathname.startsWith("/merchants/")
+      ? "merchant"
+      : pathname.startsWith("/network/")
+        ? "partner"
+        : null;
 
   const { user: me, has, canDeleteUsers } = usePermissions();
   const canManageBalance = useAppSelector((st) => st.auth.permissions.includes("balance:manage"));
@@ -83,8 +92,11 @@ export default function ProfilePage() {
   const resolvedId = (() => {
     if (numericParam > 0) return numericParam;
     const list = allUsersData?.users ?? [];
+    const pool = routeRole ? list.filter((u) => u.role === routeRole) : list;
     const targetSlug = rawParam.toLowerCase();
     const match =
+      pool.find((u) => slugify(u.name) === targetSlug) ??
+      pool.find((u) => u.email.split("@")[0].toLowerCase() === targetSlug) ??
       list.find((u) => slugify(u.name) === targetSlug) ??
       list.find((u) => u.email.split("@")[0].toLowerCase() === targetSlug);
     return match?.id ?? 0;
@@ -277,14 +289,19 @@ export default function ProfilePage() {
     }
   };
 
-  const backTarget =
-    account.role === "agent"
-      ? { label: "Agents", href: "/agents" }
-      : account.role === "merchant"
-        ? { label: "Merchants", href: "/merchants" }
-        : account.role === "partner"
-          ? { label: "Partner Network", href: "/network" }
-          : { label: "Directory", href: "/directory" };
+  const backTarget = pathname.startsWith("/agents/")
+    ? { label: "Back to Agents", href: "/agents" }
+    : pathname.startsWith("/merchants/")
+      ? { label: "Back to Merchants", href: "/merchants" }
+      : pathname.startsWith("/network/")
+        ? { label: "Back to Partner Network", href: "/network" }
+        : account.role === "agent"
+          ? { label: "Back to Agents", href: "/agents" }
+          : account.role === "merchant"
+            ? { label: "Back to Merchants", href: "/merchants" }
+            : account.role === "partner"
+              ? { label: "Back to Partner Network", href: "/network" }
+              : { label: "Back to Directory", href: "/directory" };
 
   return (
     <>

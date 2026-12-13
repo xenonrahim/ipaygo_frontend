@@ -115,11 +115,6 @@ export function CreateAccountDrawer({
     e.preventDefault();
     setError(null);
 
-    if (needsPartner && !partnerId) {
-      setError("Select the partner this agent belongs to.");
-      return;
-    }
-
     const parsedCredit = creditLimit.trim() === "" ? undefined : Number(creditLimit);
     if (parsedCredit !== undefined && (Number.isNaN(parsedCredit) || parsedCredit < 0)) {
       setError("Credit limit must be 0 or greater.");
@@ -134,7 +129,7 @@ export function CreateAccountDrawer({
         role: activeRole,
         partner_id: isPartner
           ? currentUser.id
-          : needsPartner
+          : needsPartner && partnerId
             ? Number(partnerId)
             : null,
         kyc_business: kycBusiness.trim() || undefined,
@@ -301,15 +296,13 @@ export function CreateAccountDrawer({
         {needsPartner && (
           <Field
             label="Parent partner"
-            hint={partners.length ? undefined : "No partners yet"}
-            required
+            hint={partners.length ? "optional · blank = under Admin" : "optional · direct under Admin"}
           >
             <Select
-              required
               value={partnerId}
               onChange={(e) => setPartnerId(e.target.value)}
             >
-              <option value="">Select a partner…</option>
+              <option value="">Direct under Admin (No partner)</option>
               {partners.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} · {p.agent_count} agent(s)

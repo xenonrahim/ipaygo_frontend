@@ -228,16 +228,17 @@ export function isHrefActive(pathname: string, href: string) {
 
 export function findNavMatch(pathname: string): {
   label: string;
+  href: string;
   parentLabel?: string;
 } | null {
   for (const item of NAV) {
     if (isNavGroup(item)) {
       const child = item.children.find((c) => isHrefActive(pathname, c.href));
       if (child) {
-        return { label: child.label, parentLabel: item.label };
+        return { label: child.label, href: child.href, parentLabel: item.label };
       }
     } else if (isHrefActive(pathname, item.href)) {
-      return { label: item.label };
+      return { label: item.label, href: item.href };
     }
   }
   return null;

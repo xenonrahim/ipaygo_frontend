@@ -10,6 +10,7 @@ import {
   useGetUsersQuery,
   useImpersonateMutation,
   useReviewKYCMutation,
+  useSyncUserUpstreamMutation,
   useUpdateUserStatusMutation,
 } from "@/store/apiSlice";
 import { MoneyDrawer } from "../directory/MoneyDrawer";
@@ -17,6 +18,7 @@ import { EditAccountDrawer } from "../directory/EditAccountDrawer";
 import { CreateAccountDrawer } from "../directory/CreateAccountDrawer";
 import { DeleteAccountModal } from "../directory/DeleteAccountModal";
 import { UserRatesModal } from "@/components/ui/UserRatesModal";
+import { UserUpstreamModal } from "@/components/ui/UserUpstreamModal";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { UserActivityModal } from "@/components/ui/UserActivityModal";
 import { Icon } from "@/components/ui/Icons";
@@ -84,6 +86,7 @@ export default function AgentsPage() {
     status: "verified" | "pending";
   } | null>(null);
   const [activityTarget, setActivityTarget] = useState<{ user: User; status: string } | null>(null);
+  const [upstreamTarget, setUpstreamTarget] = useState<User | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -93,6 +96,8 @@ export default function AgentsPage() {
   const [impersonate] = useImpersonateMutation();
   const [updateStatus] = useUpdateUserStatusMutation();
   const [reviewKYC] = useReviewKYCMutation();
+  const [syncUserUpstream] = useSyncUserUpstreamMutation();
+  const [syncingId, setSyncingId] = useState<number | null>(null);
 
   const all = useMemo(() => data?.users ?? [], [data]);
   const partners = useMemo(() => partnersData?.users ?? [], [partnersData]);
@@ -226,29 +231,57 @@ export default function AgentsPage() {
     }
   };
 
+  const handleSyncUpstream = async (a: User) => {
+    setSyncingId(a.id);
+    try {
+      const res = await syncUserUpstream({ id: a.id }).unwrap();
+      if (res.synced) {
+        dispatch(
+          pushToast({
+            tone: "success",
+            title: "Synced to upstream panel",
+            body: `${a.name} created as member #${res.user.upstream_member_id ?? ""}.`,
+          })
+        );
+      } else {
+        dispatch(
+          pushToast({
+            tone: "danger",
+            title: "Upstream sync failed",
+            body: res.error || "Could not create member on upstream panel.",
+          })
+        );
+      }
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      dispatch(
+        pushToast({
+          tone: "danger",
+          title: "Upstream sync failed",
+          body: e?.data?.error ?? "Request failed.",
+        })
+      );
+    } finally {
+      setSyncingId(null);
+    }
+  };
+
   const rowMenu = (a: User): (MenuItem | "divider")[] => {
     const items: (MenuItem | "divider")[] = [
       { label: "View profile & MFS", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(profilePath(a)) },
       { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(a) },
     ];
-    if (canManageBalance) {
-      items.push(
-        { label: "Add money", icon: <Icon.Plus width={15} height={15} />, onClick: () => { setMoneyDir("add"); setMoneyTarget(a); } },
-        { label: "Withdraw", icon: <Icon.ArrowDown width={15} height={15} />, onClick: () => { setMoneyDir("withdraw"); setMoneyTarget(a); } },
-      );
+    if (isAdmin) {
+      items.push({ label: "Panel response", icon: <Icon.Plug width={15} height={15} />, onClick: () => setUpstreamTarget(a) });
     }
     if (canUpdateUsers) {
       items.push({ label: "Edit profile", icon: <Icon.Edit width={15} height={15} />, onClick: () => setEditTarget(a) });
     }
-    if (isAdmin) {
+    if (isAdmin && a.kyc_status !== "verified") {
       items.push({
-        label: a.kyc_status === "verified" ? "Mark KYC pending" : "Verify KYC",
+        label: "Verify KYC",
         icon: <Icon.Shield width={15} height={15} />,
-        onClick: () =>
-          setKycConfirm({
-            user: a,
-            status: a.kyc_status === "verified" ? "pending" : "verified",
-          }),
+        onClick: () => setKycConfirm({ user: a, status: "verified" }),
         disabled: pendingId === a.id,
       });
     }
@@ -433,17 +466,16 @@ export default function AgentsPage() {
           />
         ) : (
           <div className="h-scroll overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse text-left">
+            <table className="w-full min-w-[700px] border-collapse text-left">
               <thead>
-                <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-                  <th className="px-4 py-2.5">Agent</th>
-                  <th className="px-3 py-2.5">Partner</th>
-                  <th className="px-3 py-2.5 text-right">Balance</th>
-                  <th className="px-3 py-2.5 text-right">Held</th>
-                  <th className="px-3 py-2.5 text-right">Volume</th>
-                  <th className="px-3 py-2.5">Status</th>
-                  <th className="px-3 py-2.5">Joined</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
+                <tr className="border-y border-line-soft bg-slate-50/80 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+                  <th className="px-4 py-3">Agent</th>
+                  <th className="px-3 py-3">Owner / Partner</th>
+                  <th className="px-3 py-3 text-right">Balance</th>
+                  <th className="px-3 py-3 text-right">Volume</th>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="px-3 py-3">Joined</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
@@ -452,13 +484,13 @@ export default function AgentsPage() {
                   const badgeCount = countOf(a.id, badgeStatus);
                   const partnerLabel = a.partner_name || (a.partner_id ? partnerNameById[a.partner_id] : undefined);
                   return (
-                    <tr key={a.id} className="transition-colors hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5">
+                    <tr key={a.id} className="transition-colors hover:bg-slate-50/90">
+                      <td className="px-4 py-3.5">
                         <div className="flex items-center gap-2.5">
-                          <button onClick={() => router.push(profilePath(a))} className="flex cursor-pointer items-center gap-2.5 text-left">
+                          <button onClick={() => router.push(profilePath(a))} className="flex cursor-pointer items-center gap-3 text-left">
                             <Avatar name={a.name} size="sm" color={as.avatar} />
                             <div className="min-w-0">
-                              <p className="truncate text-[13px] font-medium text-slate-900 hover:text-brand-700">
+                              <p className="truncate text-[13px] font-semibold text-slate-900 hover:text-brand-700">
                                 {a.name}
                               </p>
                               <p className="truncate text-[11.5px] text-slate-500">{a.email}</p>
@@ -478,48 +510,100 @@ export default function AgentsPage() {
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-3 py-3.5 whitespace-nowrap">
                         {a.partner_id && partnerLabel ? (
                           <button
                             onClick={() => router.push(profilePath({ id: a.partner_id!, name: partnerLabel, role: "partner" }))}
-                            className="cursor-pointer whitespace-nowrap text-[12.5px] font-medium text-slate-700 hover:text-brand-700"
+                            className="inline-flex cursor-pointer items-center rounded-md bg-brand-50 px-2 py-0.5 text-[11.5px] font-medium text-brand-700 ring-1 ring-inset ring-brand-600/15 hover:bg-brand-100/70"
                           >
                             {partnerLabel}
                           </button>
                         ) : (
-                          <span className="text-[12.5px] text-slate-400">—</span>
+                          <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11.5px] font-medium text-slate-600">
+                            Direct · Admin
+                          </span>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                        <span className={cn("tnum text-[13px] font-semibold", a.balance < 0 ? "text-rose-600" : a.balance > 0 ? "text-slate-900" : "text-slate-400")}>
+                      <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                        <span className={cn("tnum text-[13px] font-semibold", a.balance < 0 ? "text-rose-600" : a.balance > 0 ? "text-slate-900" : "text-slate-500")}>
                           <Money amount={a.balance} />
                         </span>
+                        {a.held > 0 && (
+                          <p className="tnum text-[11px] text-amber-700">
+                            Held <Money amount={a.held} />
+                          </p>
+                        )}
                         {a.credit_limit > 0 && <p className="text-[11px] text-slate-400">limit <Money amount={a.credit_limit} /></p>}
                       </td>
-                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                        <span className={cn("tnum text-[12.5px]", a.held > 0 ? "text-amber-700" : "text-slate-300")}>
-                          {a.held > 0 ? <Money amount={a.held} /> : "—"}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                      <td className="px-3 py-3.5 text-right whitespace-nowrap">
                         <span className="tnum text-[12.5px] text-slate-600">
                           {stats.volume[a.id] ? <Money amount={stats.volume[a.id]} /> : "—"}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        <span className={cn("inline-flex items-center gap-1.5 text-[12px] font-medium", a.is_active ? "text-emerald-700" : "text-rose-600")}>
-                          <span className={cn("h-1.5 w-1.5 rounded-full", a.is_active ? "bg-emerald-500" : "bg-rose-500")} />
-                          {a.is_active ? "Active" : "Blocked"}
-                        </span>
-                        {a.kyc_status && a.kyc_status !== "verified" && (
-                          <p className={cn("mt-0.5 text-[10.5px] font-semibold", a.kyc_status === "rejected" ? "text-rose-600" : "text-amber-600")}>
-                            KYC {a.kyc_status}
-                          </p>
-                        )}
+                      <td className="px-3 py-3.5 whitespace-nowrap">
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium ring-1 ring-inset",
+                              a.is_active
+                                ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20"
+                                : "bg-rose-50 text-rose-700 ring-rose-600/20"
+                            )}
+                          >
+                            <span className={cn("h-1.5 w-1.5 rounded-full", a.is_active ? "bg-emerald-500" : "bg-rose-500")} />
+                            {a.is_active ? "Active" : "Blocked"}
+                          </span>
+                          {a.upstream_member_id ? (
+                            isAdmin ? (
+                              <button
+                                type="button"
+                                onClick={() => setUpstreamTarget(a)}
+                                title="View upstream panel response"
+                                className="cursor-pointer font-mono text-[10.5px] font-medium text-emerald-700 underline decoration-emerald-600/40 underline-offset-2 hover:text-emerald-800"
+                              >
+                                Panel #{a.upstream_member_id}
+                              </button>
+                            ) : (
+                              <span className="font-mono text-[10.5px] font-medium text-emerald-700">
+                                Panel #{a.upstream_member_id}
+                              </span>
+                            )
+                          ) : canUpdateUsers ? (
+                            <button
+                              type="button"
+                              onClick={() => handleSyncUpstream(a)}
+                              disabled={syncingId === a.id}
+                              title={a.upstream_sync_error || "Not synced to upstream panel — click to retry"}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[10.5px] font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20 transition-colors hover:bg-amber-100 disabled:opacity-60"
+                            >
+                              {syncingId === a.id ? "Syncing…" : "Retry panel sync"}
+                            </button>
+                          ) : null}
+                          {a.kyc_status && a.kyc_status !== "verified" && (
+                            <span className={cn("text-[10.5px] font-semibold", a.kyc_status === "rejected" ? "text-rose-600" : "text-amber-600")}>
+                              KYC {a.kyc_status}
+                            </span>
+                          )}
+                        </div>
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap text-[12px] text-slate-500">{formatDate(a.created_at)}</td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex justify-end"><Menu items={rowMenu(a)} /></div>
+                      <td className="px-3 py-3.5 whitespace-nowrap text-[12px] text-slate-500">{formatDate(a.created_at)}</td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {canManageBalance && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              icon={<Icon.Plus width={13} height={13} />}
+                              onClick={() => {
+                                setMoneyDir("add");
+                                setMoneyTarget(a);
+                              }}
+                            >
+                              Balance
+                            </Button>
+                          )}
+                          <Menu items={rowMenu(a)} />
+                        </div>
                       </td>
                     </tr>
                   );
@@ -535,6 +619,14 @@ export default function AgentsPage() {
       {canUpdateUsers && <EditAccountDrawer open={editTarget !== null} onClose={() => setEditTarget(null)} account={editTarget} currentUser={user} />}
       {canCreateUsers && <CreateAccountDrawer open={createOpen} onClose={() => setCreateOpen(false)} currentUser={user} defaultRole="agent" lockRole />}
       <UserRatesModal target={ratesTarget} onClose={() => setRatesTarget(null)} canEdit={canManageBalance || canUpdateUsers} />
+      {isAdmin && (
+        <UserUpstreamModal
+          target={upstreamTarget}
+          onClose={() => setUpstreamTarget(null)}
+          onRetrySync={handleSyncUpstream}
+          retrying={upstreamTarget !== null && syncingId === upstreamTarget.id}
+        />
+      )}
       <ConfirmModal
         open={kycConfirm !== null}
         onClose={() => setKycConfirm(null)}

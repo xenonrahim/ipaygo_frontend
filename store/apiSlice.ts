@@ -8,6 +8,18 @@ import {
 import type { RootState } from "./store";
 import { logout, type User, type UserRole } from "./authSlice";
 
+export interface UserUpstreamResponse {
+  user_id: number;
+  name: string;
+  synced: boolean;
+  upstream_member_id: string;
+  upstream_username: string;
+  upstream_public_key: string;
+  upstream_access_key: string;
+  upstream_sync_error: string;
+  upstream_response: string;
+}
+
 export interface PermissionItem {
   name: string;
   description: string;
@@ -157,6 +169,8 @@ export interface AggregatorConfig {
   name: string;
   code: string;
   base_url: string;
+  member_id: string;
+  sim_number: string;
   api_key: string;
   api_secret: string;
   webhook_secret: string;
@@ -164,6 +178,39 @@ export interface AggregatorConfig {
   priority: "primary" | "backup" | "standby";
   active: boolean;
   updated_at: string;
+}
+
+export interface TestAggregatorPayload {
+  id: number;
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  headers?: Record<string, string>;
+  payload?: unknown;
+}
+
+export interface TestAggregatorResponse {
+  ok: boolean;
+  http_status: number;
+  content_type?: string;
+  method: string;
+  url: string;
+  duration_ms: number;
+  curl?: string;
+  response: unknown;
+}
+
+export interface UpstreamErrorLog {
+  id: number;
+  aggregator_code: string;
+  action: string;
+  method: string;
+  url: string;
+  http_status: number;
+  source_ip?: string;
+  error_message: string;
+  request_body: string;
+  response_body: string;
+  created_at: string;
 }
 
 export interface GatewayRoutingConfig {
@@ -647,6 +694,21 @@ export const apiSlice = createApi({
       query: (id) => ({
         url: `/api/users/${id}`,
         method: "DELETE",
+      }),
+      invalidatesTags: ["Users"],
+    }),
+    getUserUpstream: builder.query<UserUpstreamResponse, number>({
+      query: (id) => `/api/users/${id}/upstream`,
+      providesTags: ["Users"],
+    }),
+    syncUserUpstream: builder.mutation<
+      { user: User; synced: boolean; error?: string },
+      { id: number; password?: string }
+    >({
+      query: ({ id, password }) => ({
+        url: `/api/users/${id}/sync-upstream`,
+        method: "POST",
+        body: password ? { password } : {},
       }),
       invalidatesTags: ["Users"],
     }),
@@ -1149,6 +1211,32 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Gateway"],
     }),
+    testAggregator: builder.mutation<TestAggregatorResponse, TestAggregatorPayload>({
+      query: ({ id, ...body }) => ({
+        url: `/api/gateway/aggregators/${id}/test`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Gateway"],
+    }),
+    getUpstreamErrorLogs: builder.query<{ logs: UpstreamErrorLog[] }, void>({
+      query: () => "/api/gateway/error-logs",
+      providesTags: ["Gateway"],
+    }),
+    deleteUpstreamErrorLog: builder.mutation<{ ok: boolean }, number>({
+      query: (id) => ({
+        url: `/api/gateway/error-logs/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Gateway"],
+    }),
+    clearUpstreamErrorLogs: builder.mutation<{ ok: boolean }, void>({
+      query: () => ({
+        url: "/api/gateway/error-logs",
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Gateway"],
+    }),
     getDeveloperConfig: builder.query<{ config: DeveloperConfigPayload }, void>({
       query: () => "/api/developers/config",
       providesTags: ["Developer"],
@@ -1317,6 +1405,8 @@ export const {
   useGetUserQuery,
   useUpdateUserMutation,
   useDeleteUserMutation,
+  useGetUserUpstreamQuery,
+  useSyncUserUpstreamMutation,
   useGetPartnerAgentsQuery,
   useAdjustBalanceMutation,
   useSetCreditLimitMutation,
@@ -1370,6 +1460,10 @@ export const {
   useCreateAggregatorMutation,
   useUpdateAggregatorMutation,
   useDeleteAggregatorMutation,
+  useTestAggregatorMutation,
+  useGetUpstreamErrorLogsQuery,
+  useDeleteUpstreamErrorLogMutation,
+  useClearUpstreamErrorLogsMutation,
   useGetDeveloperConfigQuery,
   useSaveDeveloperConfigMutation,
   useTestWebhookMutation,

@@ -18,7 +18,8 @@ export function profilePath(target: { id?: number; name?: string; role?: string 
         ? "/merchants"
         : "/directory";
   const slug = target.name ? slugify(target.name) : "";
-  return `${base}/${slug || target.id || ""}`;
+  if (target.id && slug) return `${base}/${target.id}-${slug}`;
+  return `${base}/${target.id || slug || ""}`;
 }
 
 export function initials(name: string) {

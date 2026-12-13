@@ -63,15 +63,11 @@ export function EditAccountDrawer({
       setError("Name cannot be empty.");
       return;
     }
-    if (isAdmin && needsPartner && !partnerId) {
-      setError("Select the partner this agent belongs to.");
-      return;
-    }
     try {
       await update({
         id: account.id,
         name: name.trim(),
-        ...(isAdmin ? { role, partner_id: needsPartner ? Number(partnerId) : null } : {}),
+        ...(isAdmin ? { role, partner_id: needsPartner && partnerId ? Number(partnerId) : null } : {}),
         ...(isSelf ? {} : { is_active: active }),
       }).unwrap();
       dispatch(pushToast({ tone: "success", title: "Account updated", body: `${name.trim()} saved.` }));
@@ -120,9 +116,9 @@ export function EditAccountDrawer({
         )}
 
         {isAdmin && needsPartner && (
-          <Field label="Parent partner" hint={partners.length ? undefined : "No partners yet"} required>
+          <Field label="Parent partner" hint="optional · blank = under Admin">
             <Select value={partnerId} onChange={(e) => setPartnerId(e.target.value)}>
-              <option value="">Select a partner…</option>
+              <option value="">Direct under Admin (No partner)</option>
               {partners.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} · {p.agent_count} agent(s)

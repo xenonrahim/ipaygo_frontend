@@ -4,17 +4,23 @@ import { useState } from "react";
 import { useAppDispatch, usePermissions } from "@/store/hooks";
 import { pushToast } from "@/store/uiSlice";
 import {
+  useClearUpstreamErrorLogsMutation,
   useCreateAggregatorMutation,
   useDeleteAggregatorMutation,
+  useDeleteUpstreamErrorLogMutation,
   useGetGatewayStateQuery,
+  useGetUpstreamErrorLogsQuery,
   useSaveGatewayRoutingMutation,
+  useTestAggregatorMutation,
   useUpdateAggregatorMutation,
   type AggregatorConfig,
   type GatewayRoutingConfig,
   type MFSProvider,
+  type TestAggregatorResponse,
 } from "@/store/apiSlice";
 import { Icon } from "@/components/ui/Icons";
 import { Drawer } from "@/components/ui/Drawer";
+import { Modal } from "@/components/ui/Modal";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import {
   Badge,
@@ -47,10 +53,73 @@ const CHANNEL_LABEL: Record<MFSProvider, string> = {
   rocket: "Rocket",
 };
 
+const CHANNEL_PILL: Record<MFSProvider, string> = {
+  bkash: "bg-pink-50 text-pink-700 ring-1 ring-inset ring-pink-600/15",
+  nagad: "bg-orange-50 text-orange-700 ring-1 ring-inset ring-orange-600/15",
+  rocket: "bg-purple-50 text-purple-700 ring-1 ring-inset ring-purple-600/15",
+};
+
+const METHOD_COLOR: Record<string, string> = {
+  GET: "text-emerald-700 bg-emerald-50",
+  POST: "text-sky-700 bg-sky-50",
+  PUT: "text-amber-700 bg-amber-50",
+  PATCH: "text-violet-700 bg-violet-50",
+  DELETE: "text-rose-700 bg-rose-50",
+};
+
 function maskSecret(val: string): string {
   if (!val) return "—";
   if (val.length <= 10) return "••••••••";
   return `${val.slice(0, 5)}••••••${val.slice(-4)}`;
+}
+
+function formatTestResponse(
+  response: unknown,
+  contentType?: string
+): {
+  text: string;
+  kind: "json" | "html" | "text";
+} {
+  if (response === null || response === undefined) {
+    return { text: String(response), kind: "text" };
+  }
+  if (typeof response === "string") {
+    const trimmed = response.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        return {
+          text: JSON.stringify(JSON.parse(trimmed), null, 2),
+          kind: "json",
+        };
+      } catch {
+        // Fall through to HTML/text detection
+      }
+    }
+    const lower = trimmed.toLowerCase();
+    const ct = (contentType || "").toLowerCase();
+    if (
+      ct.includes("text/html") ||
+      lower.startsWith("<!doctype html") ||
+      lower.startsWith("<html")
+    ) {
+      return { text: response, kind: "html" };
+    }
+    return { text: response, kind: "text" };
+  }
+  return { text: JSON.stringify(response, null, 2), kind: "json" };
+}
+
+function buildHtmlPreviewDoc(html: string, url: string): string {
+  try {
+    const origin = new URL(url).origin;
+    const baseTag = `<base href="${origin}/" />`;
+    if (/<head[^>]*>/i.test(html)) {
+      return html.replace(/<head([^>]*)>/i, `<head$1>${baseTag}`);
+    }
+    return `${baseTag}${html}`;
+  } catch {
+    return html;
+  }
 }
 
 export default function GatewayPage() {
@@ -63,6 +132,15 @@ export default function GatewayPage() {
   const [createAggregator, { isLoading: creating }] = useCreateAggregatorMutation();
   const [updateAggregator, { isLoading: updating }] = useUpdateAggregatorMutation();
   const [deleteAggregator] = useDeleteAggregatorMutation();
+  const [testAggregator, { isLoading: testingAgg }] = useTestAggregatorMutation();
+  const {
+    data: errorLogsData,
+    isFetching: loadingErrorLogs,
+    refetch: refetchErrorLogs,
+  } = useGetUpstreamErrorLogsQuery(undefined, { skip: !isAdmin });
+  const [deleteErrorLog] = useDeleteUpstreamErrorLogMutation();
+  const [clearErrorLogs, { isLoading: clearingErrorLogs }] = useClearUpstreamErrorLogsMutation();
+  const [expandedLogId, setExpandedLogId] = useState<number | null>(null);
 
   // Drawer state (Add / Edit)
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -70,6 +148,8 @@ export default function GatewayPage() {
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [memberId, setMemberId] = useState("");
+  const [simNumber, setSimNumber] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [apiSecret, setApiSecret] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
@@ -79,6 +159,20 @@ export default function GatewayPage() {
   const [formErr, setFormErr] = useState<string | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<AggregatorConfig | null>(null);
+
+  // Endpoint Tester state
+  const [testModalOpen, setTestModalOpen] = useState(false);
+  const [testAggId, setTestAggId] = useState<string>("");
+  const [testMethod, setTestMethod] = useState<"GET" | "POST" | "PUT" | "PATCH" | "DELETE">("GET");
+  const [testPath, setTestPath] = useState<string>("/api/health");
+  const [testHeadersJson, setTestHeadersJson] = useState<string>("");
+  const [testBody, setTestBody] = useState<string>("");
+  const [testResult, setTestResult] = useState<TestAggregatorResponse | null>(null);
+  const [testErr, setTestErr] = useState<string | null>(null);
+  const [requestTab, setRequestTab] = useState<"headers" | "body" | "curl">("headers");
+  const [responseView, setResponseView] = useState<"source" | "preview">("preview");
+  const [copiedResponse, setCopiedResponse] = useState(false);
+  const [copiedCurl, setCopiedCurl] = useState(false);
 
   if (!user) return null;
 
@@ -101,12 +195,121 @@ export default function GatewayPage() {
   const activeAggregators = aggregators.filter((a) => a.active);
   const primaryAgg =
     activeAggregators.find((a) => a.priority === "primary") ?? activeAggregators[0] ?? null;
+  const selectedAggId = Number(testAggId) || primaryAgg?.id || aggregators[0]?.id || 0;
+  const selectedAgg = aggregators.find((a) => a.id === selectedAggId) ?? null;
+
+  const buildPreviewCurl = () => {
+    const base = (selectedAgg?.base_url ?? "").replace(/\/$/, "");
+    const normalizedPath = testPath.trim().startsWith("/")
+      ? testPath.trim()
+      : `/${testPath.trim()}`;
+    const targetUrl = `${base}${normalizedPath}`;
+    const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+    const headers: Record<string, string> = {
+      Accept: "application/json, text/html, */*",
+    };
+    const trimmedBody = testBody.trim();
+    if (trimmedBody && trimmedBody !== "null") {
+      headers["Content-Type"] = "application/json";
+    }
+    if (selectedAgg?.member_id) headers["member-id"] = selectedAgg.member_id;
+    if (selectedAgg?.api_secret) headers["access-key"] = selectedAgg.api_secret;
+    if (selectedAgg?.api_key) headers["public-key"] = selectedAgg.api_key;
+    if (selectedAgg?.sim_number) headers["sim-number"] = selectedAgg.sim_number;
+
+    if (testHeadersJson.trim()) {
+      try {
+        const obj = JSON.parse(testHeadersJson);
+        if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+          for (const [k, v] of Object.entries(obj)) {
+            if (k.trim() && String(v).trim()) {
+              headers[k.trim()] = String(v).trim();
+            }
+          }
+        }
+      } catch {
+        // Ignore invalid JSON while typing
+      }
+    }
+
+    const lines = [`curl -X ${testMethod} ${shellQuote(targetUrl)}`];
+    for (const k of Object.keys(headers).sort()) {
+      lines.push(`  -H ${shellQuote(`${k}: ${headers[k]}`)}`);
+    }
+    if (trimmedBody && trimmedBody !== "null") {
+      lines.push(`  -d ${shellQuote(trimmedBody)}`);
+    }
+    return lines.join(" \\\n");
+  };
+
+  const handleRunTest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTestErr(null);
+    setTestResult(null);
+    if (!selectedAggId) {
+      setTestErr("Connect an aggregator first.");
+      return;
+    }
+    if (!testPath.trim()) {
+      setTestErr("Endpoint path is required.");
+      return;
+    }
+
+    let parsedHeaders: Record<string, string> | undefined;
+    if (testHeadersJson.trim()) {
+      try {
+        const obj = JSON.parse(testHeadersJson);
+        if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+          parsedHeaders = Object.fromEntries(
+            Object.entries(obj).map(([k, v]) => [k, String(v)])
+          );
+        } else {
+          setTestErr("Custom headers must be a JSON object.");
+          return;
+        }
+      } catch {
+        setTestErr("Custom headers JSON is invalid.");
+        return;
+      }
+    }
+
+    let parsedPayload: unknown = undefined;
+    if (testBody.trim()) {
+      try {
+        parsedPayload = JSON.parse(testBody);
+      } catch {
+        setTestErr("Request JSON body is invalid.");
+        return;
+      }
+    }
+
+    try {
+      const res = await testAggregator({
+        id: selectedAggId,
+        method: testMethod,
+        path: testPath.trim(),
+        headers: parsedHeaders,
+        payload: parsedPayload,
+      }).unwrap();
+      setTestResult(res);
+      setResponseView(
+        formatTestResponse(res.response, res.content_type).kind === "html" ? "preview" : "source"
+      );
+      setCopiedResponse(false);
+    } catch (err: unknown) {
+      const er = err as { data?: { error?: string } };
+      setTestErr(er?.data?.error ?? "Test request failed.");
+    }
+  };
 
   const openAdd = () => {
     setEditingId(null);
     setName("");
     setCode("");
     setBaseUrl("");
+    setMemberId("");
+    setSimNumber("");
     setApiKey("");
     setApiSecret("");
     setWebhookSecret("");
@@ -122,6 +325,8 @@ export default function GatewayPage() {
     setName(agg.name);
     setCode(agg.code);
     setBaseUrl(agg.base_url);
+    setMemberId(agg.member_id ?? "");
+    setSimNumber(agg.sim_number ?? "");
     setApiKey(agg.api_key);
     setApiSecret(agg.api_secret);
     setWebhookSecret(agg.webhook_secret);
@@ -161,6 +366,8 @@ export default function GatewayPage() {
       name: name.trim(),
       code: code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "_"),
       base_url: baseUrl.trim().replace(/\/$/, ""),
+      member_id: memberId.trim(),
+      sim_number: simNumber.trim(),
       api_key: apiKey.trim(),
       api_secret: apiSecret.trim(),
       webhook_secret: webhookSecret.trim(),
@@ -293,53 +500,27 @@ export default function GatewayPage() {
         />
       </div>
 
-      {/* Routing & Forwarding Settings */}
-      <Card className="mb-5">
-        <CardHeader
-          title="Merchant request routing"
-          subtitle="Control how incoming merchant payment requests are dispatched to connected aggregators"
-        />
-        <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:items-center">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken/40 px-4 py-3">
-            <div className="min-w-0">
-              <p className="text-[13px] font-semibold text-slate-900">
-                Forward merchant requests
-              </p>
-              <p className="text-[12px] text-slate-500">
-                Route merchant API requests to the active aggregator pipeline
-              </p>
-            </div>
-            <Switch
-              checked={routing.autoForward}
-              onChange={() => updateRouting({ autoForward: !routing.autoForward })}
-              label="Toggle merchant request forwarding"
-            />
-          </div>
-
-          <Field label="Routing strategy">
-            <Select
-              value={routing.routingMode}
-              onChange={(e) =>
-                updateRouting({ routingMode: e.target.value as RoutingMode })
-              }
-            >
-              <option value="primary_failover">Primary + Failover (Recommended)</option>
-              <option value="channel_based">Channel-based (bKash / Nagad / Rocket)</option>
-              <option value="round_robin">Round-Robin load balancing</option>
-            </Select>
-          </Field>
-        </div>
-      </Card>
-
       {/* Aggregators Table / List */}
       <Card>
         <CardHeader
           title="Connected aggregators"
           subtitle="Upstream gateway endpoints and API credentials"
           action={
-            <span className="text-[12px] text-slate-500">
-              {activeAggregators.length} of {aggregators.length} active
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 rounded-lg border border-line bg-sunken/50 px-2.5 py-1">
+                <span className="text-[11.5px] font-medium text-slate-600">
+                  Forward requests
+                </span>
+                <Switch
+                  checked={routing.autoForward}
+                  onChange={() => updateRouting({ autoForward: !routing.autoForward })}
+                  label="Toggle merchant request forwarding"
+                />
+              </div>
+              <span className="text-[12px] text-slate-500">
+                {activeAggregators.length} of {aggregators.length} active
+              </span>
+            </div>
           }
         />
 
@@ -389,12 +570,19 @@ export default function GatewayPage() {
                       )}
                     >
                       <td className="px-4 py-3">
-                        <p className="text-[13px] font-semibold text-slate-900">
-                          {agg.name}
-                        </p>
-                        <p className="font-mono text-[11px] text-slate-400">
-                          {agg.code} · {agg.updated_at?.slice(0, 10)}
-                        </p>
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-sunken/70 font-mono text-[11px] font-bold uppercase text-brand-700">
+                            {agg.code.slice(0, 2)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-semibold text-slate-900">
+                              {agg.name}
+                            </p>
+                            <p className="font-mono text-[11px] text-slate-400">
+                              {agg.code} · {agg.updated_at?.slice(0, 10)}
+                            </p>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-3 py-3">
                         <p className="max-w-[230px] truncate font-mono text-[12px] text-slate-700">
@@ -409,7 +597,10 @@ export default function GatewayPage() {
                           {agg.channels.map((ch) => (
                             <span
                               key={ch}
-                              className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700"
+                              className={cn(
+                                "rounded-md px-2 py-0.5 text-[11px] font-medium",
+                                CHANNEL_PILL[ch] ?? "bg-slate-100 text-slate-700"
+                              )}
                             >
                               {CHANNEL_LABEL[ch]}
                             </span>
@@ -426,13 +617,30 @@ export default function GatewayPage() {
                             onChange={() => toggleActive(agg)}
                             label={`Toggle ${agg.name}`}
                           />
-                          <span className="text-[12px] font-medium text-slate-600">
+                          <span
+                            className={cn(
+                              "text-[12px] font-medium",
+                              agg.active ? "text-emerald-700" : "text-slate-400"
+                            )}
+                          >
                             {agg.active ? "Active" : "Paused"}
                           </span>
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setTestAggId(String(agg.id));
+                              setTestErr(null);
+                              setTestResult(null);
+                              setTestModalOpen(true);
+                            }}
+                          >
+                            Test
+                          </Button>
                           {agg.priority !== "primary" && (
                             <Button
                               size="sm"
@@ -468,6 +676,122 @@ export default function GatewayPage() {
         )}
       </Card>
 
+      {/* Upstream Error Logs */}
+      <Card className="mt-6">
+        <CardHeader
+          title="Upstream Error Logs"
+          subtitle="Full request/response trace for failed upstream API calls (e.g. HTTP 405, network errors, non-JSON)."
+          action={
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={loadingErrorLogs}
+                onClick={() => refetchErrorLogs()}
+              >
+                Refresh
+              </Button>
+              {(errorLogsData?.logs?.length ?? 0) > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                  loading={clearingErrorLogs}
+                  onClick={async () => {
+                    await clearErrorLogs().unwrap();
+                    setExpandedLogId(null);
+                    dispatch(pushToast({ tone: "info", title: "Error logs cleared" }));
+                  }}
+                >
+                  Clear all
+                </Button>
+              )}
+            </div>
+          }
+        />
+        {(errorLogsData?.logs?.length ?? 0) === 0 ? (
+          <div className="px-4 py-8 text-center text-[12.5px] text-slate-400">
+            No upstream errors logged yet. Any failed `create_user` or test call will appear here with full details.
+          </div>
+        ) : (
+          <div className="divide-y divide-line-soft">
+            {errorLogsData!.logs.map((log) => {
+              const isOpen = expandedLogId === log.id;
+              return (
+                <div key={log.id} className="px-4 py-3 transition-colors hover:bg-slate-50/70">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <Badge className="bg-rose-50 text-rose-700 ring-rose-600/20">
+                        {log.http_status > 0 ? `HTTP ${log.http_status}` : "NET ERR"}
+                      </Badge>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                        {log.method}
+                      </span>
+                      <span className="rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-amber-700">
+                        {log.action}
+                      </span>
+                      <span className="truncate font-mono text-[12px] text-slate-700">
+                        {log.url}
+                      </span>
+                      {log.source_ip && (
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600">
+                          IP: {log.source_ip}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-slate-400">
+                        {new Date(log.created_at).toLocaleString()}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setExpandedLogId(isOpen ? null : log.id)}
+                      >
+                        {isOpen ? "Hide" : "Inspect"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                        onClick={async () => {
+                          await deleteErrorLog(log.id).unwrap();
+                          if (isOpen) setExpandedLogId(null);
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[12px] font-medium text-rose-700">{log.error_message}</p>
+
+                  {isOpen && (
+                    <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+                      <div>
+                        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                          Request Body
+                        </p>
+                        <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 font-mono text-[11px] text-slate-200">
+                          {log.request_body || "(empty)"}
+                        </pre>
+                      </div>
+                      <div>
+                        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                          Response Body
+                        </p>
+                        <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 font-mono text-[11px] text-rose-300">
+                          {log.response_body || "(empty)"}
+                        </pre>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
       {/* Connect / Edit Aggregator Drawer */}
       <Drawer
         open={drawerOpen}
@@ -498,26 +822,45 @@ export default function GatewayPage() {
             <Input
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="https://api.aggregator.com/v1"
+              placeholder="https://api.example.com"
               className="font-mono"
             />
           </Field>
 
-          <Field label="API Key / Client ID" required>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Member ID" hint="optional">
+              <Input
+                value={memberId}
+                onChange={(e) => setMemberId(e.target.value)}
+                placeholder="member_id"
+                className="font-mono"
+              />
+            </Field>
+            <Field label="Default SIM Number" hint="optional">
+              <Input
+                value={simNumber}
+                onChange={(e) => setSimNumber(e.target.value)}
+                placeholder="01XXXXXXXXX"
+                className="font-mono"
+              />
+            </Field>
+          </div>
+
+          <Field label="Public Key / API Key (public_key)" required>
             <Input
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder="pk_live_..."
+              placeholder="51ba42333c352628..."
               className="font-mono"
             />
           </Field>
 
-          <Field label="API Secret" hint="optional">
+          <Field label="Access Key / API Secret (access_key)" hint="also used for webhook HMAC">
             <Input
               type="password"
               value={apiSecret}
               onChange={(e) => setApiSecret(e.target.value)}
-              placeholder="sk_live_..."
+              placeholder="your access_key secret"
               className="font-mono"
             />
           </Field>
@@ -601,6 +944,309 @@ export default function GatewayPage() {
           </Button>
         </form>
       </Drawer>
+
+      {/* Aggregator Endpoint Tester Modal */}
+      <Modal
+        open={testModalOpen}
+        onClose={() => setTestModalOpen(false)}
+        title={
+          selectedAgg
+            ? `Test ${selectedAgg.name} (${selectedAgg.code})`
+            : "Aggregator Endpoint Tester"
+        }
+        subtitle={
+          selectedAgg
+            ? `Send live test calls to ${selectedAgg.base_url}. Supports JSON and rendered HTML responses.`
+            : "Send live test calls to a connected aggregator endpoint."
+        }
+        maxWidth="max-w-4xl"
+      >
+        <form onSubmit={handleRunTest} className="space-y-4">
+          {/* Unified Request Bar */}
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+            <div className="w-full lg:w-56 shrink-0">
+              <Select
+                value={String(selectedAggId)}
+                onChange={(e) => setTestAggId(e.target.value)}
+                aria-label="Target aggregator"
+              >
+                {aggregators.length === 0 ? (
+                  <option value="">No aggregator</option>
+                ) : (
+                  aggregators.map((a) => (
+                    <option key={a.id} value={String(a.id)}>
+                      {a.name} ({a.code})
+                    </option>
+                  ))
+                )}
+              </Select>
+            </div>
+
+            <div className="flex flex-1 items-center overflow-hidden rounded-xl border border-line bg-white focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/15">
+              <select
+                value={testMethod}
+                onChange={(e) => {
+                  const m = e.target.value as "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+                  setTestMethod(m);
+                  if (m !== "GET" && m !== "DELETE") setRequestTab("body");
+                }}
+                aria-label="HTTP method"
+                className={cn(
+                  "h-10 border-r border-line px-3 font-mono text-[12px] font-bold focus:outline-none",
+                  METHOD_COLOR[testMethod] ?? "bg-slate-50 text-slate-700"
+                )}
+              >
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+                <option value="DELETE">DELETE</option>
+              </select>
+
+              {selectedAgg && (
+                <span className="hidden select-none border-r border-line-soft bg-sunken/60 px-3 py-2.5 font-mono text-[11.5px] text-slate-400 sm:inline">
+                  {selectedAgg.base_url.replace(/\/$/, "")}
+                </span>
+              )}
+
+              <input
+                value={testPath}
+                onChange={(e) => setTestPath(e.target.value)}
+                placeholder="/api/health"
+                required
+                className="h-10 min-w-0 flex-1 bg-transparent px-3 font-mono text-[12.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+            </div>
+
+            <Button
+              type="submit"
+              variant="primary"
+              loading={testingAgg}
+              className="h-10 shrink-0 px-5"
+            >
+              Run Test Call
+            </Button>
+          </div>
+
+          {/* Request Options Tabs */}
+          <div className="rounded-xl border border-line bg-white p-3">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg border border-line bg-slate-50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setRequestTab("headers")}
+                  className={cn(
+                    "rounded-md px-3 py-1 text-[11.5px] font-medium transition",
+                    requestTab === "headers"
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  Headers (JSON)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRequestTab("body")}
+                  className={cn(
+                    "rounded-md px-3 py-1 text-[11.5px] font-medium transition",
+                    requestTab === "body"
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  Body (JSON)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRequestTab("curl")}
+                  className={cn(
+                    "rounded-md px-3 py-1 text-[11.5px] font-medium transition",
+                    requestTab === "curl"
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  cURL
+                </button>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                Stored aggregator keys are attached automatically
+              </span>
+            </div>
+
+            {requestTab === "headers" ? (
+              <Input
+                value={testHeadersJson}
+                onChange={(e) => setTestHeadersJson(e.target.value)}
+                placeholder='{"bank": "bkash", "sim-type": "personal", "sim-number": "01XXXXXXXXX"}'
+                className="bg-white font-mono text-[12px]"
+              />
+            ) : requestTab === "body" ? (
+              <textarea
+                rows={4}
+                value={testBody}
+                onChange={(e) => setTestBody(e.target.value)}
+                className="w-full rounded-lg border border-line bg-slate-950 p-3 font-mono text-[12px] text-slate-100 focus:border-brand-500 focus:outline-none"
+                placeholder="{}"
+              />
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500">
+                    Live cURL preview with all stored credentials & headers
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      const cmd = buildPreviewCurl();
+                      navigator.clipboard?.writeText(cmd);
+                      setCopiedCurl(true);
+                      setTimeout(() => setCopiedCurl(false), 1800);
+                    }}
+                  >
+                    {copiedCurl ? "Copied" : "Copy cURL"}
+                  </Button>
+                </div>
+                <pre className="max-h-56 overflow-auto rounded-lg bg-slate-950 p-3 font-mono text-[11.5px] leading-relaxed text-emerald-300">
+                  {buildPreviewCurl()}
+                </pre>
+              </div>
+            )}
+          </div>
+
+          {testErr && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] font-medium text-rose-700">
+              {testErr}
+            </p>
+          )}
+
+          {testResult && (() => {
+            const formatted = formatTestResponse(testResult.response, testResult.content_type);
+            return (
+              <div className="space-y-2.5 rounded-xl border border-line bg-white p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge
+                      className={
+                        testResult.ok
+                          ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20"
+                          : "bg-rose-50 text-rose-700 ring-rose-600/20"
+                      }
+                    >
+                      HTTP {testResult.http_status}
+                    </Badge>
+                    <Badge className="bg-slate-200/70 text-slate-700 ring-slate-300">
+                      {formatted.kind.toUpperCase()}
+                    </Badge>
+                    <span className="break-all font-mono text-slate-600">{testResult.url}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-slate-500">{testResult.duration_ms} ms</span>
+                    {formatted.kind === "html" && (
+                      <div className="inline-flex rounded-lg border border-line bg-white p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setResponseView("preview")}
+                          className={cn(
+                            "rounded-md px-2 py-0.5 text-[11px] font-medium transition",
+                            responseView === "preview"
+                              ? "bg-slate-900 text-white"
+                              : "text-slate-600 hover:text-slate-900"
+                          )}
+                        >
+                          Preview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setResponseView("source")}
+                          className={cn(
+                            "rounded-md px-2 py-0.5 text-[11px] font-medium transition",
+                            responseView === "source"
+                              ? "bg-slate-900 text-white"
+                              : "text-slate-600 hover:text-slate-900"
+                          )}
+                        >
+                          Source
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(formatted.text);
+                        setCopiedResponse(true);
+                        setTimeout(() => setCopiedResponse(false), 1800);
+                      }}
+                      className="rounded-md border border-line bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      {copiedResponse ? "Copied" : "Copy"}
+                    </button>
+                    {formatted.kind === "html" && (
+                      <a
+                        href={testResult.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-md border border-line bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        Open ↗
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {formatted.kind === "html" && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
+                    Upstream returned an HTML page instead of JSON. Use{" "}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setResponseView(responseView === "preview" ? "source" : "preview")
+                      }
+                      className="font-semibold underline"
+                    >
+                      {responseView === "preview" ? "Source" : "Preview"}
+                    </button>{" "}
+                    to switch views, or{" "}
+                    <a
+                      href={testResult.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold underline"
+                    >
+                      Open ↗
+                    </a>{" "}
+                    if embedded scripts are blocked by CORS.
+                  </p>
+                )}
+
+                {formatted.kind === "html" && responseView === "preview" ? (
+                  testResult.method === "GET" ? (
+                    <iframe
+                      title="HTML Response Preview"
+                      src={testResult.url}
+                      sandbox="allow-scripts allow-same-origin allow-forms"
+                      className="h-96 w-full rounded-lg border border-line bg-white"
+                    />
+                  ) : (
+                    <iframe
+                      title="HTML Response Preview"
+                      srcDoc={buildHtmlPreviewDoc(formatted.text, testResult.url)}
+                      sandbox="allow-scripts"
+                      className="h-96 w-full rounded-lg border border-line bg-white"
+                    />
+                  )
+                ) : (
+                  <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 font-mono text-[11.5px] leading-relaxed text-emerald-300">
+                    {formatted.text}
+                  </pre>
+                )}
+              </div>
+            );
+          })()}
+        </form>
+      </Modal>
 
       <ConfirmModal
         open={deleteTarget !== null}

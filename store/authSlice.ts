@@ -30,6 +30,10 @@ export interface User {
   kyc_verified_at?: string;
   avatar_url?: string;
   redirect_url?: string;
+  upstream_member_id?: string;
+  upstream_username?: string;
+  upstream_public_key?: string;
+  upstream_sync_error?: string;
   created_at: string;
   updated_at: string;
 }

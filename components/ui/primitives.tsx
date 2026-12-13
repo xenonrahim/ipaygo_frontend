@@ -644,9 +644,9 @@ export function PageHeader({
           <button
             type="button"
             onClick={back.onClick}
-            className="mb-1 inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-slate-500 transition-colors hover:text-slate-900"
+            className="mb-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1 text-[12px] font-medium text-slate-600 shadow-xs transition-all hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
           >
-            <Icon.ChevronRight width={14} height={14} className="rotate-180" />
+            <Icon.ChevronRight width={13} height={13} className="rotate-180 text-slate-400" />
             {back.label}
           </button>
         )}

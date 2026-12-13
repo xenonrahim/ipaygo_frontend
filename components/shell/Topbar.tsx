@@ -107,6 +107,22 @@ export function Topbar() {
   );
 
   const current = findNavMatch(pathname);
+  const isNested = Boolean(
+    current && pathname !== current.href && pathname.startsWith(current.href + "/")
+  );
+  const nestedSegment = isNested && current
+    ? decodeURIComponent(pathname.slice(current.href.length + 1).split("/")[0] ?? "")
+    : "";
+  const nestedLabel = nestedSegment
+    ? /^\d+$/.test(nestedSegment)
+      ? `#${nestedSegment}`
+      : nestedSegment
+          .replace(/^\d+-/, "")
+          .split("-")
+          .filter(Boolean)
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(" ")
+    : "";
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,13 +150,34 @@ export function Topbar() {
         </button>
       )}
 
+      {/* Mobile back button on nested pages */}
+      {isNested && current && (
+        <Link
+          href={current.href}
+          aria-label={`Back to ${current.label}`}
+          className="flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-lg border border-line text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 md:hidden"
+        >
+          <Icon.ChevronRight width={16} height={16} className="rotate-180" />
+        </Link>
+      )}
+
       {/* Mobile page title */}
       <span className="min-w-0 truncate text-[14px] font-semibold text-slate-900 md:hidden">
-        {current?.label ?? "Overview"}
+        {isNested && nestedLabel ? nestedLabel : current?.label ?? "Overview"}
       </span>
 
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 md:flex">
+        {isNested && current && (
+          <Link
+            href={current.href}
+            title={`Back to ${current.label}`}
+            className="mr-1 inline-flex h-7 items-center gap-1 rounded-md border border-line bg-white px-2 text-[12px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+          >
+            <Icon.ChevronRight width={13} height={13} className="rotate-180 text-slate-400" />
+            Back
+          </Link>
+        )}
         <span className="text-[13px] text-slate-400">Console</span>
         {current?.parentLabel && (
           <>
@@ -151,9 +188,28 @@ export function Topbar() {
           </>
         )}
         <Icon.ChevronRight width={14} height={14} className="text-slate-300" />
-        <span className="truncate text-[13px] font-medium text-slate-900">
-          {current?.label ?? "Overview"}
-        </span>
+        {isNested && current ? (
+          <>
+            <Link
+              href={current.href}
+              className="truncate text-[13px] text-slate-500 transition-colors hover:text-slate-900"
+            >
+              {current.label}
+            </Link>
+            {nestedLabel && (
+              <>
+                <Icon.ChevronRight width={14} height={14} className="text-slate-300" />
+                <span className="truncate text-[13px] font-medium text-slate-900">
+                  {nestedLabel}
+                </span>
+              </>
+            )}
+          </>
+        ) : (
+          <span className="truncate text-[13px] font-medium text-slate-900">
+            {current?.label ?? "Overview"}
+          </span>
+        )}
       </nav>
 
       <div className="flex-1" />
