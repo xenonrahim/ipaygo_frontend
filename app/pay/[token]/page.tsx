@@ -1,11 +1,12 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useGetBrandSettingsQuery } from "@/store/apiSlice";
 import { Icon, Logo } from "@/components/ui/Icons";
 import { Badge, Button, Card, Field, Input } from "@/components/ui/primitives";
 import { cn, mfsTypeLabel } from "@/lib/cn";
+import { useInspectGuard } from "@/lib/useInspectGuard";
 
 interface PaymentSession {
   id: number;
@@ -23,6 +24,11 @@ interface PaymentSession {
   status: "initiated" | "verifying" | "completed" | "failed";
   test_mode: boolean;
 }
+
+const noopSubscribe = () => () => {};
+
+/** Seconds shown before the checkout returns to the merchant or closes. */
+const AUTO_CLOSE_SECONDS = 5;
 
 const CHANNEL_STYLE: Record<string, { label: string; cls: string; dot: string }> = {
   bkash: { label: "bKash", cls: "bg-pink-50 text-pink-700 ring-pink-600/15", dot: "bg-pink-500" },
@@ -45,9 +51,36 @@ function HostedCheckoutInner() {
   const [submitting, setSubmitting] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const { data: brandData } = useGetBrandSettingsQuery();
-  const brand = brandData?.brand;
+  // Brand settings come from a client-side cache the server render does not
+  // have; using them only after mount keeps server and client HTML identical
+  // (the mismatch raised a hydration error and the Next.js "Issue" badge).
+  const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  const brand = mounted ? brandData?.brand : undefined;
   const [copiedNum, setCopiedNum] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
+  const [closeIn, setCloseIn] = useState<number | null>(null);
+  const [closeBlocked, setCloseBlocked] = useState(false);
+  const brandName = brand?.brand_name?.trim() || "New Gateway";
+
+  // Customer-facing page: no right-click / DevTools shortcuts.
+  useInspectGuard();
+
+  // Tab title follows the payment state.
+  useEffect(() => {
+    if (!session) {
+      document.title = `Checkout · ${brandName}`;
+      return;
+    }
+    const amount = `৳${session.amount.toLocaleString()}`;
+    document.title =
+      session.status === "completed"
+        ? `Payment successful · ${brandName}`
+        : session.status === "failed"
+          ? `Payment failed · ${brandName}`
+          : session.status === "verifying"
+            ? `Verifying ${amount} · ${brandName}`
+            : `Pay ${amount} · ${brandName}`;
+  }, [session, brandName]);
 
   // Load initial payment session
   useEffect(() => {
@@ -130,23 +163,70 @@ function HostedCheckoutInner() {
     return () => clearInterval(id);
   }, [token, apiBase, session?.status]);
 
-  // Auto-redirect after WebSocket/polling confirms completion
+  // Tell an embedding merchant page (iframe) or the opener (popup) about the
+  // final result, so it can react without polling.
   useEffect(() => {
-    if (session?.status !== "completed") return;
-    const target = session.redirect_url?.trim();
-    const inIframe = typeof window !== "undefined" && window.self !== window.top;
-    if (!target && inIframe) return;
-    const timer = setTimeout(() => {
-      if (target && /^https?:\/\//i.test(target)) {
-        window.location.href = target;
-      } else if (target) {
-        router.push(target);
-      } else {
-        router.push("/transactions");
+    if (!session || (session.status !== "completed" && session.status !== "failed")) return;
+    const msg = {
+      type: "newgateway:payment",
+      status: session.status,
+      token: session.token,
+      reference: session.reference,
+      trx_id: session.trx_id,
+      amount: session.amount,
+    };
+    try {
+      if (window.parent && window.parent !== window) window.parent.postMessage(msg, "*");
+      window.opener?.postMessage(msg, "*");
+    } catch {
+      // cross-origin parents may refuse; nothing else to do
+    }
+  }, [session]);
+
+  const finishCheckout = () => {
+    const target = session?.redirect_url?.trim();
+    if (target && /^https?:\/\//i.test(target)) {
+      window.location.href = target;
+      return;
+    }
+    if (target && target.startsWith("/")) {
+      router.push(target);
+      return;
+    }
+    if (window.self !== window.top) {
+      // Embedded: the merchant page got the postMessage above and closes the frame.
+      setCloseBlocked(true);
+      return;
+    }
+    window.close();
+    // Browsers only let a script close windows it opened; otherwise say so.
+    setTimeout(() => setCloseBlocked(true), 300);
+  };
+  const finishRef = useRef(finishCheckout);
+  useEffect(() => {
+    finishRef.current = finishCheckout;
+  });
+
+  // Auto close: after a successful payment, count down and then return to the
+  // merchant's redirect URL, or close the window when there is none.
+  const isCompleted = session?.status === "completed";
+  useEffect(() => {
+    if (!isCompleted) return;
+    let left = AUTO_CLOSE_SECONDS;
+    const start = setTimeout(() => setCloseIn(left), 0);
+    const id = setInterval(() => {
+      left -= 1;
+      setCloseIn(left);
+      if (left <= 0) {
+        clearInterval(id);
+        finishRef.current();
       }
-    }, 1800);
-    return () => clearTimeout(timer);
-  }, [session?.status, session?.redirect_url, router]);
+    }, 1000);
+    return () => {
+      clearTimeout(start);
+      clearInterval(id);
+    };
+  }, [isCompleted]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -212,10 +292,10 @@ function HostedCheckoutInner() {
             )}
             <div className="leading-none">
               <span className="block text-[14.5px] font-semibold text-slate-900">
-                {brand?.brand_name || "New Gateway"}
+                {brandName}
               </span>
               <span className="mt-0.5 block text-[11px] text-slate-400">
-                {brand?.tagline || "Secure MFS Checkout"}
+                Secure MFS Checkout
               </span>
             </div>
           </div>
@@ -266,7 +346,7 @@ function HostedCheckoutInner() {
                 Verifying payment…
               </p>
               <p className="mt-1.5 max-w-xs text-[12.5px] leading-relaxed text-slate-500">
-                Confirming TrxID <span className="font-mono font-semibold text-slate-800">{session.trx_id}</span> with New Gateway via WebSocket.
+                Confirming TrxID <span className="font-mono font-semibold text-slate-800">{session.trx_id}</span> with {brandName}. This usually takes a few seconds — please keep this page open.
               </p>
               <div className="mt-5 rounded-lg bg-sunken px-3 py-1.5 font-mono text-[11px] text-slate-500">
                 Ref: {session.reference}
@@ -285,11 +365,26 @@ function HostedCheckoutInner() {
                 ৳{session.amount.toLocaleString()} verified · TrxID{" "}
                 <span className="font-mono font-semibold text-slate-800">{session.trx_id}</span>
               </p>
-              <p className="mt-4 text-[12px] text-brand-600">
-                {session.redirect_url?.trim() || (typeof window !== "undefined" && window.self === window.top)
-                  ? "Redirecting you back…"
-                  : "Checkout complete."}
-              </p>
+              {closeBlocked ? (
+                <p className="mt-5 text-[12.5px] font-medium text-slate-600">
+                  Payment complete — you can now close this window.
+                </p>
+              ) : (
+                <div className="mt-5 flex flex-col items-center gap-2">
+                  <p className="text-[12px] text-brand-600">
+                    {session.redirect_url?.trim()
+                      ? `Returning to ${session.merchant_name || "the merchant"} in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`
+                      : `This window will close in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={finishCheckout}
+                    className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    {session.redirect_url?.trim() ? "Continue now" : "Close now"}
+                  </button>
+                </div>
+              )}
             </div>
           ) : session.status === "failed" ? (
             /* Failed / Rejected State */

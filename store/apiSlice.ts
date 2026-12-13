@@ -159,6 +159,8 @@ export interface RateLimitConfig {
   authLimit: string;
   paymentLimit: string;
   readLimit: string;
+  /** Per merchant API key (H2H). Optional for configs saved before it existed. */
+  h2hLimit?: string;
   action: "http_429" | "soft_delay" | "temp_ban";
   cooldownSec: string;
   sendHeaders: boolean;

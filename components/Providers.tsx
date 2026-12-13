@@ -7,6 +7,7 @@ import { hydrateAuth } from "@/store/authSlice";
 import { apiSlice } from "@/store/apiSlice";
 import { hydrateUi } from "@/store/uiSlice";
 import { ToastHost } from "@/components/shell/ToastHost";
+import { BrandFavicon } from "@/components/BrandFavicon";
 
 function AuthHydrator() {
   useEffect(() => {
@@ -34,6 +35,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <Provider store={store}>
       <AuthHydrator />
+      <BrandFavicon />
       {children}
       <ToastHost />
     </Provider>

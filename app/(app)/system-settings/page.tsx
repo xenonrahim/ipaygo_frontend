@@ -53,6 +53,7 @@ const DEFAULT_RL: RateLimitConfig = {
   authLimit: "10",
   paymentLimit: "60",
   readLimit: "180",
+  h2hLimit: "1200",
   action: "http_429",
   cooldownSec: "300",
   sendHeaders: true,
@@ -365,6 +366,23 @@ export default function SystemSettingsPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 border-t border-line-soft pt-4 sm:grid-cols-2">
+            <Field label="Merchant API (H2H) per key" hint="per window · never IP-banned">
+              <Input
+                type="number"
+                min="1"
+                value={rl.h2hLimit ?? "1200"}
+                onChange={(e) => updateRl({ h2hLimit: e.target.value })}
+                disabled={!rl.enabled}
+                className="font-mono"
+              />
+            </Field>
+            <p className="self-end pb-2 text-[12px] leading-relaxed text-slate-500">
+              A merchant server sends all its customers&apos; payments from one IP, so H2H calls are
+              limited per API key instead of per IP.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 border-t border-line-soft pt-4 sm:grid-cols-2">
             <Field label="Exceed action">
               <Select
                 value={rl.action}
@@ -372,8 +390,8 @@ export default function SystemSettingsPage() {
                 disabled={!rl.enabled}
               >
                 <option value="http_429">Reject with HTTP 429 Too Many Requests</option>
-                <option value="soft_delay">Soft throttle (queue &amp; delay)</option>
-                <option value="temp_ban">Temporary IP cooldown</option>
+                <option value="soft_delay">Soft throttle (reject with HTTP 429)</option>
+                <option value="temp_ban">Temporary IP ban for the cooldown period</option>
               </Select>
             </Field>
             <Field label="Cooldown duration (seconds)">
