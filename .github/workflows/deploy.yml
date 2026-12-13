@@ -1,0 +1,59 @@
+name: Deploy Next.js Frontend
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Sync & build on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "Missing VPS_HOST, VPS_USER, or VPS_SSH_KEY repository secrets."
+            exit 1
+          fi
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+          REMOTE_DIR="/var/www/fastuser/data/new-gateway/frontend"
+
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/id_deploy" \
+            --exclude ".git" \
+            --exclude ".next" \
+            --exclude "node_modules" \
+            --exclude ".env*" \
+            ./ "${VPS_USER}@${VPS_HOST}:${REMOTE_DIR}/"
+
+          ssh -i ~/.ssh/id_deploy "${VPS_USER}@${VPS_HOST}" bash -s <<'EOF'
+            set -euo pipefail
+            export PATH="$PATH:/usr/local/bin"
+            cd /var/www/fastuser/data/new-gateway/frontend
+            npm ci
+            npm run build
+            if pm2 describe ipaygo-frontend >/dev/null 2>&1; then
+              pm2 restart ipaygo-frontend
+            else
+              pm2 start npm --name ipaygo-frontend -- start -- -p 3000
+            fi
+            pm2 save
+          EOF
+
+          rm -f ~/.ssh/id_deploy
