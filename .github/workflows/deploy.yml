@@ -32,7 +32,7 @@ jobs:
           chmod 600 ~/.ssh/id_deploy
           ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
 
-          REMOTE_DIR="/var/www/fastuser/data/new-gateway/frontend"
+          REMOTE_DIR="/var/www/go_ipaybd_ne_usr/data/www/go.ipaybd.net"
 
           rsync -az --delete \
             -e "ssh -i ~/.ssh/id_deploy" \
@@ -45,7 +45,7 @@ jobs:
           ssh -i ~/.ssh/id_deploy "${VPS_USER}@${VPS_HOST}" bash -s <<'EOF'
             set -euo pipefail
             export PATH="$PATH:/usr/local/bin"
-            cd /var/www/fastuser/data/new-gateway/frontend
+            cd /var/www/go_ipaybd_ne_usr/data/www/go.ipaybd.net
             npm ci
             npm run build
             if pm2 describe ipaygo-frontend >/dev/null 2>&1; then
