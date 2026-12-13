@@ -92,6 +92,12 @@ const authSlice = createSlice({
       persist(state);
     },
 
+    updateToken: (state, action: PayloadAction<string>) => {
+      if (!state.token) return;
+      state.token = action.payload;
+      persist(state);
+    },
+
     /** Admin steps into another user's session, keeping their own to return to. */
     startImpersonation: (state, action: PayloadAction<Session>) => {
       if (!state.impersonator && state.token && state.user) {
@@ -126,11 +132,20 @@ const authSlice = createSlice({
             const parsed = JSON.parse(raw);
             state.token = parsed.token ?? null;
             state.user = parsed.user ?? null;
-            state.permissions = parsed.permissions ?? [];
+            state.permissions = Array.isArray(parsed.permissions) ? parsed.permissions : [];
             state.impersonator = parsed.impersonator ?? null;
           } catch {
             localStorage.removeItem(STORAGE_KEY);
+            state.token = null;
+            state.user = null;
+            state.permissions = [];
+            state.impersonator = null;
           }
+        } else {
+          state.token = null;
+          state.user = null;
+          state.permissions = [];
+          state.impersonator = null;
         }
       }
       state.hydrated = true;
@@ -152,6 +167,7 @@ const authSlice = createSlice({
 export const {
   setCredentials,
   syncSession,
+  updateToken,
   startImpersonation,
   stopImpersonation,
   hydrateAuth,

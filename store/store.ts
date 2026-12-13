@@ -1,7 +1,25 @@
-import { configureStore } from "@reduxjs/toolkit";
-import authReducer from "./authSlice";
+import { configureStore, type Middleware } from "@reduxjs/toolkit";
+import authReducer, {
+  logout,
+  setCredentials,
+  startImpersonation,
+  stopImpersonation,
+} from "./authSlice";
 import uiReducer from "./uiSlice";
 import { apiSlice } from "./apiSlice";
+
+const authCacheResetMiddleware: Middleware = (api) => (next) => (action) => {
+  const result = next(action);
+  if (
+    logout.match(action) ||
+    setCredentials.match(action) ||
+    startImpersonation.match(action) ||
+    stopImpersonation.match(action)
+  ) {
+    api.dispatch(apiSlice.util.resetApiState());
+  }
+  return result;
+};
 
 export const store = configureStore({
   reducer: {
@@ -10,7 +28,7 @@ export const store = configureStore({
     [apiSlice.reducerPath]: apiSlice.reducer,
   },
   middleware: (getDefaultMiddleware) =>
-    getDefaultMiddleware().concat(apiSlice.middleware),
+    getDefaultMiddleware().concat(apiSlice.middleware, authCacheResetMiddleware),
 });
 
 export type RootState = ReturnType<typeof store.getState>;

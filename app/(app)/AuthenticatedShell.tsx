@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { syncSession } from "@/store/authSlice";
 import { useGetMeQuery } from "@/store/apiSlice";
@@ -14,6 +14,7 @@ export function AuthenticatedShell({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const dispatch = useAppDispatch();
   const { token, user, hydrated } = useAppSelector((s) => s.auth);
 
@@ -26,8 +27,14 @@ export function AuthenticatedShell({
   }, [meData, dispatch]);
 
   useEffect(() => {
-    if (hydrated && !token) router.replace("/login");
-  }, [hydrated, token, router]);
+    if (hydrated && !token) {
+      const target =
+        pathname && pathname !== "/overview" && pathname !== "/"
+          ? `/login?next=${encodeURIComponent(pathname)}`
+          : "/login";
+      router.replace(target);
+    }
+  }, [hydrated, token, pathname, router]);
 
   if (!hydrated) return <SplashScreen />;
   if (!token || !user) return <SplashScreen label="Redirecting to sign in" />;

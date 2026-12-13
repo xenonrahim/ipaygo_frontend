@@ -528,7 +528,7 @@ export const apiSlice = createApi({
       invalidatesTags: ["Me", "Users"],
     }),
     changePassword: builder.mutation<
-      { ok: boolean },
+      { ok: boolean; token?: string },
       { current_password: string; new_password: string }
     >({
       query: (body) => ({
@@ -538,7 +538,7 @@ export const apiSlice = createApi({
       }),
     }),
     forgotPassword: builder.mutation<
-      { ok: boolean; message: string; reset_code?: string },
+      { ok: boolean; message: string; reset_code?: string; email_sent?: boolean },
       { email: string }
     >({
       query: (body) => ({

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
-import { logout } from "@/store/authSlice";
+import { logout, updateToken } from "@/store/authSlice";
 import { clearNotices, pushToast } from "@/store/uiSlice";
 import {
   useChangePasswordMutation,
@@ -135,7 +135,10 @@ export default function AccountPage() {
       return;
     }
     try {
-      await changePassword({ current_password: curPass, new_password: newPass }).unwrap();
+      const res = await changePassword({ current_password: curPass, new_password: newPass }).unwrap();
+      if (res.token) {
+        dispatch(updateToken(res.token));
+      }
       setCurPass("");
       setNewPass("");
       setConfirmPass("");

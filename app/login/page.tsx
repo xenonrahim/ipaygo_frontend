@@ -32,6 +32,15 @@ const HIGHLIGHTS = [
   { icon: Icon.Key, title: "JWT sessions", body: "Signed tokens checked against live account status." },
 ];
 
+function getSafeRedirectTarget(): string {
+  if (typeof window === "undefined") return "/overview";
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login")) {
+    return next;
+  }
+  return "/overview";
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
@@ -47,7 +56,9 @@ export default function LoginPage() {
   const [forgotEmail, setForgotEmail] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [devResetCode, setDevResetCode] = useState("");
+  const [resetEmailSent, setResetEmailSent] = useState(false);
   const [resetNewPass, setResetNewPass] = useState("");
+  const [showResetPass, setShowResetPass] = useState(false);
   const [forgotErr, setForgotErr] = useState<string | null>(null);
 
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -64,6 +75,7 @@ export default function LoginPage() {
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [regPartnerId, setRegPartnerId] = useState("");
   const [kycPhone, setKycPhone] = useState("");
   const [kycNid, setKycNid] = useState("");
@@ -77,7 +89,7 @@ export default function LoginPage() {
   const isLoading = signingIn || registering;
 
   useEffect(() => {
-    if (hydrated && token) router.replace("/overview");
+    if (hydrated && token) router.replace(getSafeRedirectTarget());
   }, [hydrated, token, router]);
 
   const handleImageUpload = async (setter: (v: string) => void, file?: File | null) => {
@@ -96,14 +108,14 @@ export default function LoginPage() {
     setError(null);
     try {
       const res = await registerAccount({
-        name: regName,
-        email: regEmail,
+        name: regName.trim(),
+        email: regEmail.trim(),
         password: regPassword,
         role: regRole,
         partner_id: regRole === "agent" && regPartnerId ? Number(regPartnerId) : null,
-        kyc_phone: kycPhone,
-        kyc_nid: kycNid,
-        kyc_business: kycBusiness,
+        kyc_phone: kycPhone.trim(),
+        kyc_nid: kycNid.trim(),
+        kyc_business: kycBusiness.trim(),
         kyc_photo: kycPhoto,
         kyc_document: kycDocument,
       }).unwrap();
@@ -122,7 +134,7 @@ export default function LoginPage() {
           body: "Waiting for admin KYC verification before transacting.",
         })
       );
-      router.replace("/overview");
+      router.replace(getSafeRedirectTarget());
     } catch (err: unknown) {
       const e = err as { data?: { error?: string }; status?: number | string };
       setError(
@@ -138,7 +150,7 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
     try {
-      const res = await login({ email, password }).unwrap();
+      const res = await login({ email: email.trim(), password }).unwrap();
       dispatch(setCredentials(res));
       dispatch(
         notify({
@@ -148,7 +160,7 @@ export default function LoginPage() {
         })
       );
       dispatch(pushToast({ tone: "success", title: `Welcome back, ${res.user.name}` }));
-      router.replace("/overview");
+      router.replace(getSafeRedirectTarget());
     } catch (err: unknown) {
       const e = err as { data?: { error?: string }; status?: number | string };
       setError(
@@ -252,11 +264,13 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setForgotEmail(email);
+                    setForgotEmail(email.trim());
                     setForgotStep("email");
                     setResetCode("");
                     setDevResetCode("");
+                    setResetEmailSent(false);
                     setResetNewPass("");
+                    setShowResetPass(false);
                     setForgotErr(null);
                     setForgotOpen(true);
                   }}
@@ -410,7 +424,25 @@ export default function LoginPage() {
                     <Input type="email" required value={regEmail} onChange={(e) => setRegEmail(e.target.value)} placeholder="you@example.com" />
                   </Field>
                   <Field label="Password" hint="min 6 chars" required>
-                    <Input type="password" required minLength={6} value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder="••••••••" />
+                    <div className="relative">
+                      <Input
+                        type={showRegPassword ? "text" : "password"}
+                        required
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="pr-14"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowRegPassword((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-[11.5px] font-medium text-slate-400 hover:text-slate-700"
+                      >
+                        {showRegPassword ? "Hide" : "Show"}
+                      </button>
+                    </div>
                   </Field>
                 </div>
 
@@ -576,10 +608,13 @@ export default function LoginPage() {
               e.preventDefault();
               setForgotErr(null);
               try {
-                const res = await forgotPassword({ email: forgotEmail }).unwrap();
+                const res = await forgotPassword({ email: forgotEmail.trim() }).unwrap();
+                setResetEmailSent(Boolean(res.email_sent));
                 if (res.reset_code) {
                   setDevResetCode(res.reset_code);
                   setResetCode(res.reset_code);
+                } else {
+                  setDevResetCode("");
                 }
                 setForgotStep("reset");
               } catch (err: unknown) {
@@ -617,11 +652,11 @@ export default function LoginPage() {
               setForgotErr(null);
               try {
                 await resetPassword({
-                  email: forgotEmail,
-                  code: resetCode,
+                  email: forgotEmail.trim(),
+                  code: resetCode.trim(),
                   new_password: resetNewPass,
                 }).unwrap();
-                setEmail(forgotEmail);
+                setEmail(forgotEmail.trim());
                 setPassword(resetNewPass);
                 setForgotOpen(false);
                 dispatch(
@@ -638,6 +673,11 @@ export default function LoginPage() {
             }}
             className="space-y-3.5"
           >
+            {resetEmailSent && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12.5px] text-emerald-800">
+                A 6-digit verification code has been sent to <span className="font-medium">{forgotEmail.trim()}</span>.
+              </div>
+            )}
             {devResetCode && (
               <div className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-[12.5px] text-brand-800">
                 Reset code: <span className="font-mono font-bold">{devResetCode}</span> (valid 15 min)
@@ -646,21 +686,34 @@ export default function LoginPage() {
             <Field label="6-digit reset code" required>
               <Input
                 required
+                inputMode="numeric"
+                maxLength={6}
                 value={resetCode}
                 onChange={(e) => setResetCode(e.target.value)}
                 placeholder="123456"
-                className="font-mono"
+                className="font-mono tracking-widest"
               />
             </Field>
             <Field label="New password" hint="min 6 chars" required>
-              <Input
-                type="password"
-                required
-                minLength={6}
-                value={resetNewPass}
-                onChange={(e) => setResetNewPass(e.target.value)}
-                placeholder="••••••••"
-              />
+              <div className="relative">
+                <Input
+                  type={showResetPass ? "text" : "password"}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={resetNewPass}
+                  onChange={(e) => setResetNewPass(e.target.value)}
+                  placeholder="••••••••"
+                  className="pr-14"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowResetPass((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-[11.5px] font-medium text-slate-400 hover:text-slate-700"
+                >
+                  {showResetPass ? "Hide" : "Show"}
+                </button>
+              </div>
             </Field>
             {forgotErr && (
               <p className="text-[12.5px] font-medium text-rose-600">{forgotErr}</p>

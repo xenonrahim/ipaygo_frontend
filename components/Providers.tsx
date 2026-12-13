@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Provider } from "react-redux";
 import { store } from "@/store/store";
 import { hydrateAuth } from "@/store/authSlice";
+import { apiSlice } from "@/store/apiSlice";
 import { hydrateUi } from "@/store/uiSlice";
 import { ToastHost } from "@/components/shell/ToastHost";
 
@@ -17,11 +18,14 @@ function AuthHydrator() {
     const onStorage = (e: StorageEvent) => {
       if (e.key === "new_gateway_auth") {
         store.dispatch(hydrateAuth());
+        if (!e.newValue) {
+          store.dispatch(apiSlice.util.resetApiState());
+        }
       }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  });
+  }, []);
 
   return null;
 }
