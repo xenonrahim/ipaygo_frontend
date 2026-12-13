@@ -25,7 +25,7 @@ export function ImpersonationBar() {
   };
 
   return (
-    <div className="flex items-center justify-center gap-3 bg-amber-500 px-4 py-2 text-white">
+    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 bg-amber-500 px-4 py-2 text-white">
       <span className="flex items-center gap-2 text-[13px] font-medium">
         <Icon.Power width={15} height={15} />
         Viewing as <span className="font-semibold">{user.name}</span>

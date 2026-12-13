@@ -15,11 +15,19 @@ import { Badge, Button, Field, Input, Select } from "@/components/ui/primitives"
 import { Money } from "@/components/ui/preview";
 import { MFS_PROVIDER_STYLE } from "@/components/ui/MfsAccountsCard";
 import { Icon } from "@/components/ui/Icons";
-import { cn, roleStyle } from "@/lib/cn";
+import { cn, mfsTypeLabel, roleStyle } from "@/lib/cn";
 
 const METHODS = ["bkash", "nagad", "rocket", "bank", "manual"];
 
-export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function RequestDrawer({
+  open,
+  onClose,
+  initialDirection = "deposit",
+}: {
+  open: boolean;
+  onClose: () => void;
+  initialDirection?: "deposit" | "withdraw";
+}) {
   const dispatch = useAppDispatch();
   const { user, has } = usePermissions();
   const canPickOther = has("transactions:approve", "balance:manage");
@@ -31,7 +39,7 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const [withdraw, { isLoading: withdrawing }] = useRequestWithdrawalMutation();
   const [triggerLookup, lookupState] = useLazyLookupMFSQuery();
 
-  const [direction, setDirection] = useState<"deposit" | "withdraw">("deposit");
+  const [direction, setDirection] = useState<"deposit" | "withdraw">(initialDirection);
   const [accountId, setAccountId] = useState("");
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("bkash");
@@ -44,7 +52,7 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setDirection("deposit");
+      setDirection(initialDirection);
       setAccountId("");
       setAmount("");
       setMethod("bkash");
@@ -77,7 +85,7 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const amt = Number(amount);
   const busy = depositing || withdrawing;
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent, asDraft = false) => {
     e.preventDefault();
     setError(null);
     if (canPickOther && !targetId) {
@@ -86,6 +94,12 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
     }
     if (!amt || amt <= 0) {
       setError("Enter an amount greater than zero.");
+      return;
+    }
+    if (direction === "withdraw" && !asDraft && target && amt > target.balance + target.credit_limit) {
+      setError(
+        `Insufficient available balance (৳${(target.balance + target.credit_limit).toLocaleString()} available).`
+      );
       return;
     }
     const fn = direction === "deposit" ? deposit : withdraw;
@@ -97,13 +111,18 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
         mfs_type: ["bkash", "nagad", "rocket"].includes(method) ? mfsType : undefined,
         note: note.trim(),
         mfs_number: mfsNumber.trim() || undefined,
+        draft: asDraft || undefined,
       }).unwrap();
       const label = direction === "deposit" ? "Deposit" : "Withdrawal";
       dispatch(
         pushToast({
           tone: "info",
-          title: `${label} requested · ${res.transaction.reference}`,
-          body: `৳${amt.toLocaleString()} · pending approval.`,
+          title: asDraft
+            ? `Saved as draft · ${res.transaction.reference}`
+            : `${label} requested · ${res.transaction.reference}`,
+          body: asDraft
+            ? `Stored in Transactions → Drafts (no balance moved).`
+            : `৳${amt.toLocaleString()} · pending approval.`,
         })
       );
       dispatch(
@@ -154,7 +173,7 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
 
         {/* Account */}
         {canPickOther ? (
-          <Field label="Account">
+          <Field label="Account" required>
             <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
               <option value="">Select an account…</option>
               {accounts.map((a) => (
@@ -171,20 +190,41 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
         )}
 
-        {target && direction === "withdraw" && (
-          <p className="text-[12px] text-slate-500">
-            Available to withdraw: <span className="font-semibold text-emerald-700"><Money amount={available} /></span>
-          </p>
+        {target && (
+          <div className="grid grid-cols-3 gap-2 rounded-lg border border-line bg-sunken/40 p-2.5 text-[11.5px]">
+            <div>
+              <p className="text-slate-400">Balance</p>
+              <p className="tnum font-semibold text-slate-900">
+                <Money amount={target.balance} />
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-400">Held</p>
+              <p className="tnum font-semibold text-amber-700">
+                <Money amount={target.held} />
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-400">Available</p>
+              <p className="tnum font-semibold text-emerald-700">
+                <Money amount={available} />
+              </p>
+            </div>
+          </div>
         )}
 
-        <Field label="Amount" hint="৳ BDT">
+        <Field label="Amount" hint="৳ BDT" required>
           <Input
             type="number"
-            min="0"
-            step="0.01"
+            min="1"
+            step="1"
+            inputMode="numeric"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder="0.00"
+            onKeyDown={(e) => {
+              if ([".", ",", "-", "+", "e", "E"].includes(e.key)) e.preventDefault();
+            }}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))}
+            placeholder="0"
             className="text-[15px] font-semibold"
           />
         </Field>
@@ -214,7 +254,7 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
                       {MFS_PROVIDER_STYLE[lookupState.data.provider].label}
                     </Badge>
                     <span className="rounded bg-white px-1.5 py-0.5 text-[10.5px] font-semibold uppercase text-slate-600 ring-1 ring-slate-200">
-                      {lookupState.data.account_type || "p2p"}
+                      {mfsTypeLabel(lookupState.data.account_type)}
                     </span>
                     <span className="font-semibold text-slate-900">
                       {lookupState.data.owner_name}
@@ -233,7 +273,7 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
         </Field>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Method / Operator">
+          <Field label="Method / Operator" required>
             <Select value={method} onChange={(e) => setMethod(e.target.value)}>
               {METHODS.map((m) => (
                 <option key={m} value={m}>
@@ -243,11 +283,11 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
             </Select>
           </Field>
           {["bkash", "nagad", "rocket"].includes(method) && (
-            <Field label="MFS Type">
+            <Field label="MFS Type" required>
               <Select value={mfsType} onChange={(e) => setMfsType(e.target.value as MFSType)}>
-                <option value="p2p">P2P (Personal)</option>
-                <option value="p2c">P2C (Merchant)</option>
-                <option value="p2a">P2A (Agent)</option>
+                <option value="p2p">Personal</option>
+                <option value="p2c">Merchant</option>
+                <option value="p2a">Agent</option>
               </Select>
             </Field>
           )}
@@ -264,14 +304,25 @@ export function RequestDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
         )}
 
-        <Button
-          type="submit"
-          variant="primary"
-          loading={busy}
-          className={cn("w-full", direction === "withdraw" && "bg-amber-600 hover:bg-amber-700")}
-        >
-          {direction === "deposit" ? "Request deposit" : "Request withdrawal"}
-        </Button>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Button
+            type="submit"
+            variant="primary"
+            loading={busy}
+            className={cn("w-full", direction === "withdraw" && "bg-amber-600 hover:bg-amber-700")}
+          >
+            {direction === "deposit" ? "Request deposit" : "Request withdrawal"}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            loading={busy}
+            onClick={(e) => submit(e, true)}
+            className="w-full"
+          >
+            Save as draft
+          </Button>
+        </div>
       </form>
     </Drawer>
   );

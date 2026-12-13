@@ -86,7 +86,7 @@ export function EditAccountDrawer({
   return (
     <Drawer open={open} onClose={onClose} title={`Edit · ${account.name}`} subtitle="Update profile, role assignment and sign-in access.">
       <form onSubmit={submit} className="space-y-4">
-        <Field label="Full name">
+        <Field label="Full name" required>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Account name" />
         </Field>
 
@@ -95,7 +95,7 @@ export function EditAccountDrawer({
         </Field>
 
         {isAdmin && (
-          <Field label="Role">
+          <Field label="Role" required>
             <div className="grid grid-cols-2 gap-2">
               {assignableRoles.map((r) => {
                 const s = roleStyle(r);
@@ -120,12 +120,12 @@ export function EditAccountDrawer({
         )}
 
         {isAdmin && needsPartner && (
-          <Field label="Parent partner" hint={partners.length ? undefined : "No partners yet"}>
+          <Field label="Parent partner" hint={partners.length ? undefined : "No partners yet"} required>
             <Select value={partnerId} onChange={(e) => setPartnerId(e.target.value)}>
               <option value="">Select a partner…</option>
               {partners.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} · #{p.id} · {p.agent_count} agent(s)
+                  {p.name} · {p.agent_count} agent(s)
                 </option>
               ))}
             </Select>

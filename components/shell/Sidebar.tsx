@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useGetBrandSettingsQuery } from "@/store/apiSlice";
 import { toggleRail, toggleSidebar } from "@/store/uiSlice";
 import { logout } from "@/store/authSlice";
 import {
@@ -180,7 +181,7 @@ function NavDropdownGroup({
         )}
       >
         <div className="overflow-hidden">
-          <ul className="ml-[19px] mt-0.5 space-y-0.5 border-l border-nav-line pl-2.5 pb-1">
+          <ul className="ml-2.5 mt-0.5 space-y-0.5 border-l border-nav-line pl-1.5 pb-1">
             {group.children.map((child) => (
               <li key={child.href}>
                 <NavLinkItem
@@ -208,6 +209,8 @@ export function Sidebar() {
   const items = visibleNav(permissions, user?.role);
   const sections = SECTION_ORDER;
   const rail = sidebarCollapsed;
+  const { data: brandData } = useGetBrandSettingsQuery();
+  const brand = brandData?.brand;
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [flyout, setFlyout] = useState<{ group: NavGroup; top: number } | null>(null);
@@ -251,7 +254,7 @@ export function Sidebar() {
       <aside
         className={cn(
           "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-nav-line bg-nav transition-[width,transform] duration-250 ease-out",
-          rail ? "w-[72px]" : "w-[260px]",
+          rail ? "w-[68px]" : "w-[220px]",
           sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         )}
       >
@@ -259,26 +262,61 @@ export function Sidebar() {
         <div
           className={cn(
             "flex h-16 shrink-0 items-center border-b border-nav-line",
-            rail ? "justify-center px-0" : "px-5"
+            rail ? "justify-center px-2" : "justify-between gap-2 px-4"
           )}
         >
           <Link
             href="/overview"
             onClick={close}
-            className="flex items-center gap-2.5 overflow-hidden"
+            className="flex min-w-0 items-center gap-2.5 overflow-hidden"
           >
-            <Logo className="h-8 w-8 shrink-0 rounded-[9px]" />
+            {brand?.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={brand.logo_url}
+                alt={brand.brand_name || "Brand"}
+                className="h-8 w-8 shrink-0 rounded-[9px] border border-line bg-white object-contain p-0.5"
+              />
+            ) : (
+              <Logo className="h-8 w-8 shrink-0 rounded-[9px]" />
+            )}
             {!rail && (
-              <span className="flex flex-col leading-none">
-                <span className="text-[14.5px] font-semibold tracking-[-0.015em] text-slate-900">
-                  New Gateway
+              <span className="flex min-w-0 flex-col leading-none">
+                <span className="truncate text-[14.5px] font-semibold tracking-[-0.015em] text-slate-900">
+                  {brand?.brand_name || "New Gateway"}
                 </span>
-                <span className="mt-1 text-[11px] font-medium text-slate-400">
-                  Control Console
+                <span className="mt-1 truncate text-[11px] font-medium text-slate-400">
+                  {brand?.tagline || "Control Console"}
                 </span>
               </span>
             )}
           </Link>
+
+          {!rail && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setFlyout(null);
+                  dispatch(toggleRail());
+                }}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                className="hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900 lg:flex"
+              >
+                <Icon.ChevronRight width={16} height={16} className="rotate-180" />
+              </button>
+              <button
+                type="button"
+                onClick={close}
+                title="Close navigation"
+                aria-label="Close navigation"
+                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900 lg:hidden"
+              >
+                <Icon.X width={16} height={16} />
+              </button>
+            </>
+          )}
         </div>
 
         {/* Navigation */}
@@ -350,7 +388,7 @@ export function Sidebar() {
                 !rail && "flex-1"
               )}
             >
-              <Avatar name={user.name} size="sm" color={rs.avatar} />
+              <Avatar name={user.name} src={user.avatar_url} size="sm" color={rs.avatar} />
               {!rail && (
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-semibold text-slate-900">
@@ -371,25 +409,6 @@ export function Sidebar() {
               </button>
             )}
           </div>
-
-          {/* Desktop rail toggle */}
-          <button
-            onClick={() => {
-              setFlyout(null);
-              dispatch(toggleRail());
-            }}
-            className={cn(
-              "mt-2 hidden h-8 w-full cursor-pointer items-center rounded-lg text-[12.5px] font-medium text-slate-400 transition-colors hover:bg-slate-50 hover:text-slate-700 lg:flex",
-              rail ? "justify-center" : "gap-2 px-2.5"
-            )}
-          >
-            <Icon.ChevronRight
-              width={16}
-              height={16}
-              className={cn("transition-transform duration-200", !rail && "rotate-180")}
-            />
-            {!rail && "Collapse"}
-          </button>
         </div>
       </aside>
 

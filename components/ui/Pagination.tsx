@@ -68,7 +68,7 @@ export function Pagination({
         <span className="font-medium text-slate-900">{total}</span> {unit}
       </p>
 
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center justify-center gap-1">
         <button
           onClick={() => onChange(page - 1)}
           disabled={page <= 1}

@@ -1,19 +1,25 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAppDispatch, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
 import {
   useApproveTransactionMutation,
+  useDeleteDraftMutation,
   useGetTransactionsQuery,
+  useGetUserQuery,
   useRejectTransactionMutation,
   useReverseTransactionMutation,
+  useSubmitDraftMutation,
+  useUpdateDraftMutation,
   type BalanceTransaction,
   type TxnKind,
   type TxnStatus,
 } from "@/store/apiSlice";
 import { RequestDrawer } from "./RequestDrawer";
+import { AddMoneyDrawer } from "./AddMoneyDrawer";
 import { Drawer } from "@/components/ui/Drawer";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
 import {
@@ -29,7 +35,7 @@ import {
 } from "@/components/ui/primitives";
 import { Money } from "@/components/ui/preview";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
-import { cn, roleStyle, timeAgo } from "@/lib/cn";
+import { cn, mfsTypeLabel, roleStyle, timeAgo } from "@/lib/cn";
 
 const KIND_LABEL: Record<TxnKind, string> = {
   deposit: "Deposit",
@@ -44,6 +50,7 @@ type StatusStyle = { cls: string; dot: string; label: string };
 const STATUS_STYLE: Record<TxnStatus, StatusStyle> = {
   draft: { cls: "bg-slate-50 text-slate-600 ring-slate-400/20", dot: "bg-slate-300", label: "Draft" },
   pending: { cls: "bg-amber-50 text-amber-700 ring-amber-600/15", dot: "bg-amber-500", label: "Pending" },
+  processing: { cls: "bg-sky-50 text-sky-700 ring-sky-600/15", dot: "bg-sky-500", label: "Processing" },
   completed: { cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/15", dot: "bg-emerald-500", label: "Completed" },
   failed: { cls: "bg-rose-50 text-rose-700 ring-rose-600/15", dot: "bg-rose-500", label: "Rejected" },
   cancelled: { cls: "bg-slate-100 text-slate-500 ring-slate-500/15", dot: "bg-slate-400", label: "Cancelled" },
@@ -56,27 +63,32 @@ const UNKNOWN_STATUS: StatusStyle = {
   label: "Unknown",
 };
 
-const STATUS_TABS: { value: TxnStatus | ""; label: string }[] = [
+type StatusTabValue = TxnStatus | "" | "live";
+
+const FILTER_CACHE_KEY = "ng_transactions_filters_v1";
+
+const STATUS_TABS: { value: StatusTabValue; label: string }[] = [
   { value: "", label: "All" },
   { value: "draft", label: "Drafts" },
   { value: "pending", label: "Pending" },
+  { value: "processing", label: "Processing" },
   { value: "completed", label: "Completed" },
   { value: "failed", label: "Rejected" },
   { value: "cancelled", label: "Cancelled" },
   { value: "reversed", label: "Reversed" },
+  { value: "live", label: "Live" },
 ];
 
 export default function TransactionsPage() {
   const dispatch = useAppDispatch();
-  const { has } = usePermissions();
+  const { user, has } = usePermissions();
+  const isAdmin = user?.role === "admin";
   const canRead = has("transactions:read");
   const canReview = has("transactions:approve");
-  const canCreate = has("transactions:create");
+  const canCreate = has("transactions:create") && !isAdmin;
 
-  const { data, isLoading } = useGetTransactionsQuery({ limit: 500 }, { skip: !canRead });
-
-  // Filters
-  const [statusF, setStatusF] = useState<TxnStatus | "">("");
+  // Filters (persisted to localStorage so the last selected filter stays active)
+  const [statusF, setStatusF] = useState<StatusTabValue>("");
   const [kind, setKind] = useState<TxnKind | "">("");
   const [txnType, setTxnType] = useState<"credit" | "debit" | "">("");
   const [roleF, setRoleF] = useState("");
@@ -86,6 +98,109 @@ export default function TransactionsPage() {
   const [dateTo, setDateTo] = useState("");
   const [query, setQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [cacheReady, setCacheReady] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(FILTER_CACHE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as Partial<{
+          statusF: StatusTabValue;
+          kind: TxnKind | "";
+          txnType: "credit" | "debit" | "";
+          roleF: string;
+          methodF: string;
+          accountF: string;
+          dateFrom: string;
+          dateTo: string;
+          query: string;
+        }>;
+        if (saved.statusF !== undefined) setStatusF(saved.statusF);
+        if (saved.kind !== undefined) setKind(saved.kind);
+        if (saved.txnType !== undefined) setTxnType(saved.txnType);
+        if (saved.roleF !== undefined) setRoleF(saved.roleF);
+        if (saved.methodF !== undefined) setMethodF(saved.methodF);
+        if (saved.accountF !== undefined) setAccountF(saved.accountF);
+        if (saved.dateFrom !== undefined) setDateFrom(saved.dateFrom);
+        if (saved.dateTo !== undefined) setDateTo(saved.dateTo);
+        if (saved.query !== undefined) setQuery(saved.query);
+      }
+    } catch {
+      // ignore corrupted cache
+    } finally {
+      setCacheReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!cacheReady) return;
+    try {
+      localStorage.setItem(
+        FILTER_CACHE_KEY,
+        JSON.stringify({
+          statusF,
+          kind,
+          txnType,
+          roleF,
+          methodF,
+          accountF,
+          dateFrom,
+          dateTo,
+          query,
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [cacheReady, statusF, kind, txnType, roleF, methodF, accountF, dateFrom, dateTo, query]);
+
+  const { data, isLoading, refetch } = useGetTransactionsQuery(
+    { limit: 500 },
+    { skip: !canRead }
+  );
+
+  // Event-driven WebSocket stream (zero periodic DB polling)
+  useEffect(() => {
+    if (!canRead) return;
+    const apiBase =
+      process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8080";
+    const wsUrl = apiBase.replace(/^http/, "ws") + "/api/ws/transactions";
+
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let closedByUser = false;
+
+    const connect = () => {
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data) as { type?: string };
+            if (msg.type === "txn_updated") {
+              refetch();
+            }
+          } catch {
+            // ignore malformed frames
+          }
+        };
+        ws.onclose = () => {
+          if (!closedByUser) {
+            reconnectTimer = setTimeout(connect, 3000);
+          }
+        };
+      } catch {
+        reconnectTimer = setTimeout(connect, 3000);
+      }
+    };
+
+    connect();
+
+    return () => {
+      closedByUser = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      ws?.close();
+    };
+  }, [canRead, refetch]);
 
   const advancedFilterCount = [
     kind,
@@ -98,13 +213,33 @@ export default function TransactionsPage() {
   ].filter(Boolean).length;
 
   const [requestOpen, setRequestOpen] = useState(false);
+  const [addMoneyOpen, setAddMoneyOpen] = useState(false);
+  const [approveTarget, setApproveTarget] = useState<BalanceTransaction | null>(null);
+  const [approveNote, setApproveNote] = useState("");
   const [rejectTarget, setRejectTarget] = useState<BalanceTransaction | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const reviewUserTarget = approveTarget ?? rejectTarget;
+  const { data: reviewUserData, isFetching: loadingReviewUser } = useGetUserQuery(
+    reviewUserTarget?.user_id ?? 0,
+    { skip: !reviewUserTarget }
+  );
+  const reviewUser = reviewUserData?.user;
+  const [editDraftTarget, setEditDraftTarget] = useState<BalanceTransaction | null>(null);
+  const [draftAmount, setDraftAmount] = useState("");
+  const [draftMethod, setDraftMethod] = useState("");
+  const [draftMfsNumber, setDraftMfsNumber] = useState("");
+  const [draftNote, setDraftNote] = useState("");
+  const [deleteDraftTarget, setDeleteDraftTarget] = useState<BalanceTransaction | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const [approve] = useApproveTransactionMutation();
   const [reject] = useRejectTransactionMutation();
   const [reverse] = useReverseTransactionMutation();
+  const [submitDraft] = useSubmitDraftMutation();
+  const [updateDraft, { isLoading: savingDraft }] = useUpdateDraftMutation();
+  const [deleteDraft] = useDeleteDraftMutation();
+
+  const canManageDrafts = canReview || has("transactions:create");
 
   const all = useMemo(() => data?.transactions ?? [], [data]);
 
@@ -138,7 +273,7 @@ export default function TransactionsPage() {
     const toMs = dateTo ? new Date(dateTo + "T23:59:59.999").getTime() : null;
 
     return all.filter((t) => {
-      if (statusF && t.status !== statusF) return false;
+      if (statusF && statusF !== "live" && t.status !== statusF) return false;
       if (kind && t.kind !== kind) return false;
       if (txnType && t.type !== txnType) return false;
       if (roleF && t.user_role !== roleF) return false;
@@ -151,8 +286,10 @@ export default function TransactionsPage() {
         !t.user_name.toLowerCase().includes(q) &&
         !t.reference.toLowerCase().includes(q) &&
         !t.note.toLowerCase().includes(q) &&
+        !t.method.toLowerCase().includes(q) &&
+        !(t.mfs_provider && t.mfs_provider.toLowerCase().includes(q)) &&
         !(t.mfs_number && t.mfs_number.toLowerCase().includes(q)) &&
-        !(t.counterparty_name && t.counterparty_name.toLowerCase().includes(q))
+        !(t.trx_id && t.trx_id.toLowerCase().includes(q))
       ) {
         return false;
       }
@@ -253,9 +390,22 @@ export default function TransactionsPage() {
         icon={<Icon.Receipt width={20} height={20} />}
         action={
           canCreate ? (
-            <Button variant="primary" icon={<Icon.Plus width={16} height={16} />} onClick={() => setRequestOpen(true)}>
-              New request
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                icon={<Icon.Card width={16} height={16} />}
+                onClick={() => setAddMoneyOpen(true)}
+              >
+                Add Money (Gateway)
+              </Button>
+              <Button
+                variant="primary"
+                icon={<Icon.Plus width={16} height={16} />}
+                onClick={() => setRequestOpen(true)}
+              >
+                New request
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -263,8 +413,8 @@ export default function TransactionsPage() {
       <Card>
         {/* Compact Single-Row Filter Bar */}
         <div className="border-b border-line-soft px-4 py-3">
-          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sunken p-1">
+          <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+            <div className="h-scroll flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg bg-sunken p-1">
               {STATUS_TABS.map((tab) => {
                 const active = statusF === tab.value;
                 return (
@@ -272,10 +422,17 @@ export default function TransactionsPage() {
                     key={tab.label}
                     onClick={() => setStatusF(tab.value)}
                     className={cn(
-                      "flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-all duration-150",
-                      active ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"
+                      "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-all duration-150",
+                      active
+                        ? tab.value === "live"
+                          ? "bg-white text-emerald-700 shadow-card ring-1 ring-emerald-500/20"
+                          : "bg-white text-slate-900 shadow-card"
+                        : "text-slate-500 hover:text-slate-800"
                     )}
                   >
+                    {tab.value === "live" && (
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                    )}
                     {tab.label}
                     {tab.value === "pending" && pendingCount > 0 && (
                       <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-amber-700">
@@ -287,13 +444,13 @@ export default function TransactionsPage() {
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-full sm:w-[240px]">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-[210px]">
                 <Icon.Search width={15} height={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search ref, account, MFS…"
+                  placeholder="Search ref, TrxID, account…"
                   className="h-9 w-full rounded-lg border border-line bg-white pl-8.5 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
                 />
               </div>
@@ -330,7 +487,7 @@ export default function TransactionsPage() {
           </div>
 
           {filtersOpen && (
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-line-soft pt-3 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7">
+            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-line-soft pt-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7">
               <Select value={kind} onChange={(e) => setKind(e.target.value as TxnKind | "")} aria-label="Kind">
                 <option value="">All kinds</option>
                 <option value="deposit">Deposit</option>
@@ -404,7 +561,9 @@ export default function TransactionsPage() {
             title={all.length === 0 ? "No transactions yet" : "No matching transactions"}
             body={
               all.length === 0
-                ? "Submit a deposit or withdrawal request to get started."
+                ? isAdmin
+                  ? "Deposit and withdrawal requests submitted by users will appear here for review."
+                  : "Submit a deposit or withdrawal request to get started."
                 : "Adjust or clear the filters to see more entries."
             }
             action={
@@ -416,14 +575,15 @@ export default function TransactionsPage() {
             }
           />
         ) : (
-          <div className="overflow-x-auto lg:overflow-visible">
-            <table className="w-full min-w-[680px] border-collapse text-left lg:min-w-0">
-              <thead className="bg-slate-50/95 backdrop-blur lg:sticky lg:top-16 lg:z-20">
+          <div className="h-scroll overflow-x-auto">
+            <table className="w-full min-w-[960px] border-collapse text-left">
+              <thead className="bg-slate-50/95 backdrop-blur">
                 <tr className="border-b border-line-soft text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
                   <th className="px-4 py-3">Reference</th>
                   <th className="px-3 py-3">Account</th>
                   <th className="px-3 py-3">Type</th>
                   <th className="px-3 py-3 text-right">Amount</th>
+                  <th className="px-3 py-3 text-right">Charges &amp; Profit</th>
                   <th className="px-3 py-3 text-right">Balance</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Actions</th>
@@ -449,8 +609,8 @@ export default function TransactionsPage() {
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-slate-500">
                           <span className="capitalize font-medium text-slate-600">{t.method}</span>
                           {t.mfs_type && (
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
-                              {t.mfs_type}
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {mfsTypeLabel(t.mfs_type)}
                             </span>
                           )}
                           {t.mfs_number && (
@@ -459,6 +619,12 @@ export default function TransactionsPage() {
                             </span>
                           )}
                         </div>
+                        {t.trx_id && (
+                          <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-brand-50/70 px-1.5 py-0.5 text-[11px] ring-1 ring-inset ring-brand-600/15">
+                            <span className="font-medium text-brand-700">TrxID</span>
+                            <span className="font-mono font-semibold text-slate-900">{t.trx_id}</span>
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-2.5">
@@ -497,13 +663,54 @@ export default function TransactionsPage() {
                         <span className={cn("tnum text-[13.5px] font-semibold", t.type === "credit" ? "text-emerald-700" : "text-amber-700")}>
                           {t.type === "credit" ? "+" : "−"}<Money amount={t.amount} />
                         </span>
-                        {((t.charge_amount ?? 0) > 0 || (t.commission_amount ?? 0) > 0) && (
+                        {t.net_amount !== undefined && t.net_amount !== t.amount && (
                           <p className="tnum mt-0.5 text-[11px] text-slate-400">
-                            {(t.charge_amount ?? 0) > 0 ? `fee ৳${t.charge_amount}` : ""}
-                            {(t.charge_amount ?? 0) > 0 && (t.commission_amount ?? 0) > 0 ? " · " : ""}
-                            {(t.commission_amount ?? 0) > 0 ? `comm ৳${t.commission_amount}` : ""}
+                            Net <Money amount={t.net_amount} />
                           </p>
                         )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right">
+                        {(() => {
+                          const charge = t.charge_amount ?? 0;
+                          const comm = t.commission_amount ?? 0;
+                          const profit = t.admin_profit ?? 0;
+                          if (charge === 0 && comm === 0 && profit === 0) {
+                            return <span className="text-[12px] text-slate-300">—</span>;
+                          }
+                          return (
+                            <div className="inline-flex flex-col items-end gap-0.5 text-[11.5px]">
+                              {charge > 0 && (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-slate-400">Charge</span>
+                                  <span className="tnum font-medium text-amber-700">
+                                    <Money amount={charge} />
+                                  </span>
+                                </div>
+                              )}
+                              {comm > 0 && (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-slate-400">Comm</span>
+                                  <span className="tnum font-medium text-sky-700">
+                                    <Money amount={comm} />
+                                  </span>
+                                </div>
+                              )}
+                              {profit !== 0 && (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-slate-400">Profit</span>
+                                  <span
+                                    className={cn(
+                                      "tnum font-semibold",
+                                      profit > 0 ? "text-emerald-700" : "text-rose-600"
+                                    )}
+                                  >
+                                    {profit > 0 ? "+" : "−"}<Money amount={Math.abs(profit)} />
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right">
                         <span className={cn("tnum text-[13.5px] font-semibold", t.balance_after < 0 ? "text-rose-600" : "text-slate-900")}>
@@ -526,12 +733,50 @@ export default function TransactionsPage() {
                       <td className="px-4 py-3 text-right">
                         {(() => {
                           const items: MenuItem[] = [];
-                          if (canReview && t.status === "pending") {
+                          if (t.status === "draft" && canManageDrafts) {
+                            items.push(
+                              {
+                                label: canReview ? "Submit & complete" : "Submit for approval",
+                                icon: <Icon.Check width={15} height={15} />,
+                                onClick: () =>
+                                  act(
+                                    t,
+                                    () => submitDraft(t.id).unwrap(),
+                                    canReview ? "Completed" : "Submitted",
+                                    canReview ? "success" : "info"
+                                  ),
+                                disabled: busyId === t.id,
+                              },
+                              {
+                                label: "Edit draft",
+                                icon: <Icon.Edit width={15} height={15} />,
+                                onClick: () => {
+                                  setEditDraftTarget(t);
+                                  setDraftAmount(String(t.amount));
+                                  setDraftMethod(t.method || "manual");
+                                  setDraftMfsNumber(t.mfs_number || "");
+                                  setDraftNote(t.note || "");
+                                },
+                                disabled: busyId === t.id,
+                              },
+                              {
+                                label: "Delete draft",
+                                icon: <Icon.X width={15} height={15} />,
+                                tone: "danger",
+                                onClick: () => setDeleteDraftTarget(t),
+                                disabled: busyId === t.id,
+                              }
+                            );
+                          }
+                          if (canReview && (t.status === "pending" || t.status === "processing")) {
                             items.push(
                               {
                                 label: "Approve",
                                 icon: <Icon.Check width={15} height={15} />,
-                                onClick: () => act(t, () => approve(t.id).unwrap(), "Approved", "success"),
+                                onClick: () => {
+                                  setApproveNote("");
+                                  setApproveTarget(t);
+                                },
                                 disabled: busyId === t.id,
                               },
                               {
@@ -573,6 +818,165 @@ export default function TransactionsPage() {
       </Card>
 
       {canCreate && <RequestDrawer open={requestOpen} onClose={() => setRequestOpen(false)} />}
+      {canCreate && <AddMoneyDrawer open={addMoneyOpen} onClose={() => setAddMoneyOpen(false)} />}
+
+      <Drawer
+        open={approveTarget !== null}
+        onClose={() => setApproveTarget(null)}
+        title={`Approve · ${approveTarget?.reference ?? ""}`}
+        subtitle={
+          approveTarget
+            ? `Review ${approveTarget.user_name}'s live balance and transaction details before approving.`
+            : ""
+        }
+      >
+        {approveTarget && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const target = approveTarget;
+              const noteVal = approveNote.trim();
+              setApproveTarget(null);
+              await act(
+                target,
+                () => approve(noteVal ? { id: target.id, note: noteVal } : target.id).unwrap(),
+                "Approved",
+                "success"
+              );
+            }}
+            className="space-y-4"
+          >
+            {/* Account Live Balance Check */}
+            <div className="rounded-xl border border-line bg-sunken/40 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11.5px] font-semibold uppercase tracking-wide text-slate-500">
+                  Account Balance Check
+                </p>
+                {reviewUser && (
+                  <span className="text-[11.5px] font-medium text-slate-600">
+                    {reviewUser.name} · <span className="capitalize">{reviewUser.role}</span>
+                  </span>
+                )}
+              </div>
+              {loadingReviewUser && !reviewUser ? (
+                <p className="text-[12px] text-slate-400">Checking live balance…</p>
+              ) : reviewUser ? (
+                <div className="grid grid-cols-2 gap-2 text-[12px]">
+                  <div className="rounded-lg bg-white p-2.5 border border-line-soft">
+                    <p className="text-[11px] text-slate-400">Current Balance</p>
+                    <p className="tnum font-semibold text-slate-900">
+                      <Money amount={reviewUser.balance} />
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white p-2.5 border border-line-soft">
+                    <p className="text-[11px] text-slate-400">Held (Pending)</p>
+                    <p className="tnum font-semibold text-amber-700">
+                      <Money amount={reviewUser.held} />
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white p-2.5 border border-line-soft">
+                    <p className="text-[11px] text-slate-400">Credit Limit</p>
+                    <p className="tnum font-semibold text-slate-700">
+                      <Money amount={reviewUser.credit_limit} />
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white p-2.5 border border-line-soft">
+                    <p className="text-[11px] text-slate-400">Available Balance</p>
+                    <p className="tnum font-semibold text-emerald-700">
+                      <Money amount={reviewUser.balance + reviewUser.credit_limit} />
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Transaction & Net Impact */}
+            <div className="rounded-xl border border-line bg-white p-3.5 space-y-2 text-[12.5px]">
+              <p className="text-[11.5px] font-semibold uppercase tracking-wide text-slate-500">
+                Transaction Breakdown
+              </p>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Type</span>
+                <span className="font-semibold text-slate-900">{KIND_LABEL[approveTarget.kind]}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Method / Channel</span>
+                <span className="font-mono capitalize text-slate-800">
+                  {approveTarget.mfs_provider || approveTarget.method || "manual"}
+                  {approveTarget.mfs_type ? ` (${mfsTypeLabel(approveTarget.mfs_type)})` : ""}
+                </span>
+              </div>
+              {approveTarget.mfs_number && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">MFS Number</span>
+                  <span className="font-mono text-slate-800">{approveTarget.mfs_number}</span>
+                </div>
+              )}
+              {approveTarget.note && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-slate-500 shrink-0">Merchant Note</span>
+                  <span className="text-right text-slate-800">{approveTarget.note}</span>
+                </div>
+              )}
+              <div className="border-t border-line-soft pt-2 flex justify-between">
+                <span className="text-slate-500">Requested Amount</span>
+                <span className="tnum font-semibold text-slate-900">
+                  <Money amount={approveTarget.amount} />
+                </span>
+              </div>
+              {(approveTarget.charge_amount ?? 0) > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Charge</span>
+                  <span className="tnum text-rose-600">
+                    −<Money amount={approveTarget.charge_amount ?? 0} />
+                  </span>
+                </div>
+              )}
+              {reviewUser && (
+                <div className="border-t border-line-soft pt-2 flex justify-between font-semibold">
+                  <span className="text-slate-700">Balance After Approval</span>
+                  <span className="tnum text-emerald-700">
+                    <Money
+                      amount={
+                        approveTarget.kind === "deposit"
+                          ? reviewUser.balance + (approveTarget.amount - (approveTarget.charge_amount ?? 0))
+                          : reviewUser.balance
+                      }
+                    />
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <Field label="Approval note" hint="optional">
+              <Input
+                value={approveNote}
+                onChange={(e) => setApproveNote(e.target.value)}
+                placeholder="e.g. Verified TrxID / settled"
+              />
+            </Field>
+
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="flex-1"
+                onClick={() => setApproveTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                className="flex-1"
+                loading={busyId === approveTarget.id}
+              >
+                Confirm approve
+              </Button>
+            </div>
+          </form>
+        )}
+      </Drawer>
 
       <Drawer
         open={rejectTarget !== null}
@@ -587,6 +991,22 @@ export default function TransactionsPage() {
         }
       >
         <form onSubmit={submitReject} className="space-y-4">
+          {reviewUser && rejectTarget && (
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-sunken/40 p-3 text-[12px]">
+              <div>
+                <p className="text-[11px] text-slate-400">Current Balance</p>
+                <p className="tnum font-semibold text-slate-900">
+                  <Money amount={reviewUser.balance} />
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-400">Held (Pending)</p>
+                <p className="tnum font-semibold text-amber-700">
+                  <Money amount={reviewUser.held} />
+                </p>
+              </div>
+            </div>
+          )}
           <Field label="Rejection reason" hint="optional">
             <Input
               value={rejectReason}
@@ -604,6 +1024,98 @@ export default function TransactionsPage() {
           </div>
         </form>
       </Drawer>
+
+      <Drawer
+        open={editDraftTarget !== null}
+        onClose={() => setEditDraftTarget(null)}
+        title={`Edit draft · ${editDraftTarget?.reference ?? ""}`}
+        subtitle={editDraftTarget ? `${editDraftTarget.user_name} · ${KIND_LABEL[editDraftTarget.kind]}` : ""}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!editDraftTarget) return;
+            try {
+              await updateDraft({
+                id: editDraftTarget.id,
+                amount: Number(draftAmount),
+                method: draftMethod.trim() || undefined,
+                mfs_number: draftMfsNumber.trim() || undefined,
+                note: draftNote.trim(),
+              }).unwrap();
+              dispatch(
+                pushToast({
+                  tone: "success",
+                  title: "Draft updated",
+                  body: editDraftTarget.reference,
+                })
+              );
+              setEditDraftTarget(null);
+            } catch (err: unknown) {
+              const ex = err as { data?: { error?: string } };
+              dispatch(pushToast({ tone: "danger", title: "Update failed", body: ex?.data?.error ?? "Rejected." }));
+            }
+          }}
+          className="space-y-4"
+        >
+          <Field label="Amount (BDT)" required>
+            <Input
+              type="number"
+              min="1"
+              step="0.01"
+              value={draftAmount}
+              onChange={(e) => setDraftAmount(e.target.value)}
+              className="font-mono"
+            />
+          </Field>
+          <Field label="Method">
+            <Input value={draftMethod} onChange={(e) => setDraftMethod(e.target.value)} placeholder="manual / bkash / nagad" />
+          </Field>
+          <Field label="MFS Number" hint="optional">
+            <Input value={draftMfsNumber} onChange={(e) => setDraftMfsNumber(e.target.value)} placeholder="017XXXXXXXX" />
+          </Field>
+          <Field label="Note" hint="optional">
+            <Input value={draftNote} onChange={(e) => setDraftNote(e.target.value)} placeholder="Internal note" />
+          </Field>
+          <div className="flex gap-2">
+            <Button type="button" variant="secondary" className="flex-1" onClick={() => setEditDraftTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={savingDraft} className="flex-1">
+              Save draft
+            </Button>
+          </div>
+        </form>
+      </Drawer>
+
+      <ConfirmModal
+        open={deleteDraftTarget !== null}
+        onClose={() => setDeleteDraftTarget(null)}
+        title={`Delete draft · ${deleteDraftTarget?.reference ?? ""}`}
+        description={
+          deleteDraftTarget
+            ? `Permanently delete this draft (${KIND_LABEL[deleteDraftTarget.kind]} of ৳${deleteDraftTarget.amount.toLocaleString()})?`
+            : ""
+        }
+        confirmLabel="Delete draft"
+        tone="danger"
+        loading={deleteDraftTarget !== null && busyId === deleteDraftTarget.id}
+        onConfirm={async () => {
+          if (!deleteDraftTarget) return;
+          const target = deleteDraftTarget;
+          setDeleteDraftTarget(null);
+          setBusyId(target.id);
+          try {
+            await deleteDraft(target.id).unwrap();
+            dispatch(pushToast({ tone: "info", title: `Deleted · ${target.reference}` }));
+          } catch (err: unknown) {
+            const ex = err as { data?: { error?: string } };
+            dispatch(pushToast({ tone: "danger", title: "Delete failed", body: ex?.data?.error ?? "Rejected." }));
+          } finally {
+            setBusyId(null);
+          }
+        }}
+      />
     </>
   );
 }

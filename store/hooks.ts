@@ -18,6 +18,7 @@ export function usePermissions() {
     canReadUsers: has("users:read", "agents:read"),
     canCreateUsers: has("users:create", "agents:manage"),
     canUpdateUsers: has("users:update", "agents:manage"),
+    canDeleteUsers: has("users:delete"),
     canReadRoles: has("roles:read"),
     canManageRoles: has("roles:manage"),
     canViewDashboard: has("dashboard:view"),

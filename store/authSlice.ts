@@ -1,6 +1,7 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
 export type UserRole = "admin" | "merchant" | "partner" | "agent" | (string & {});
+export type KYCStatus = "verified" | "pending" | "rejected";
 
 export interface User {
   id: number;
@@ -18,6 +19,17 @@ export interface User {
   deposit_commission_pct?: number;
   withdraw_commission_pct?: number;
   is_active: boolean;
+  kyc_status?: KYCStatus;
+  kyc_phone?: string;
+  kyc_nid?: string;
+  kyc_business?: string;
+  kyc_photo?: string;
+  kyc_document?: string;
+  kyc_note?: string;
+  kyc_submitted_at?: string;
+  kyc_verified_at?: string;
+  avatar_url?: string;
+  redirect_url?: string;
   created_at: string;
   updated_at: string;
 }

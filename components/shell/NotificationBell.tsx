@@ -1,8 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { clearNotices, markAllRead, markRead } from "@/store/uiSlice";
+import { useRouter } from "next/navigation";
+import { usePermissions } from "@/store/hooks";
+import {
+  useClearUserNotificationsMutation,
+  useGetUserNotificationsQuery,
+  useMarkAllUserNotificationsReadMutation,
+  useMarkUserNotificationReadMutation,
+} from "@/store/apiSlice";
 import { useDismiss } from "@/lib/useDismiss";
 import { Icon } from "@/components/ui/Icons";
 import { EmptyState } from "@/components/ui/primitives";
@@ -17,9 +23,18 @@ const TONE = {
 
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
-  const dispatch = useAppDispatch();
-  const notices = useAppSelector((s) => s.ui.notices);
-  const unread = notices.filter((n) => !n.read).length;
+  const router = useRouter();
+  const { user } = usePermissions();
+  const { data } = useGetUserNotificationsQuery(undefined, {
+    skip: !user,
+    pollingInterval: 8000,
+  });
+  const [markRead] = useMarkUserNotificationReadMutation();
+  const [markAllRead] = useMarkAllUserNotificationsReadMutation();
+  const [clearAll] = useClearUserNotificationsMutation();
+
+  const notices = data?.notifications ?? [];
+  const unread = data?.unread_count ?? notices.filter((n) => !n.is_read).length;
   const ref = useDismiss<HTMLDivElement>(open, () => setOpen(false));
 
   return (
@@ -59,7 +74,7 @@ export function NotificationBell() {
             </div>
             {notices.length > 0 && (
               <button
-                onClick={() => dispatch(markAllRead())}
+                onClick={() => void markAllRead()}
                 className="cursor-pointer text-[12px] font-medium text-brand-600 transition-colors hover:text-brand-800"
               >
                 Mark all read
@@ -77,14 +92,18 @@ export function NotificationBell() {
             ) : (
               <ul className="divide-y divide-line-soft">
                 {notices.map((n) => {
-                  const tone = TONE[n.tone];
+                  const tone = TONE[n.tone] ?? TONE.info;
                   return (
                     <li key={n.id}>
                       <button
-                        onClick={() => dispatch(markRead(n.id))}
+                        onClick={() => {
+                          if (!n.is_read) void markRead(n.id);
+                          setOpen(false);
+                          if (n.link) router.push(n.link);
+                        }}
                         className={cn(
                           "flex w-full cursor-pointer items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50",
-                          !n.read && "bg-brand-50/40"
+                          !n.is_read && "bg-brand-50/40"
                         )}
                       >
                         <span
@@ -100,7 +119,7 @@ export function NotificationBell() {
                             <span className="truncate text-[13px] font-medium text-slate-900">
                               {n.title}
                             </span>
-                            {!n.read && (
+                            {!n.is_read && (
                               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
                             )}
                           </span>
@@ -110,7 +129,7 @@ export function NotificationBell() {
                             </span>
                           )}
                           <span className="mt-1 block text-[11.5px] text-slate-400">
-                            {timeAgo(n.createdAt)}
+                            {timeAgo(n.created_at)}
                           </span>
                         </span>
                       </button>
@@ -124,7 +143,7 @@ export function NotificationBell() {
           {notices.length > 0 && (
             <div className="border-t border-line-soft px-4 py-2.5">
               <button
-                onClick={() => dispatch(clearNotices())}
+                onClick={() => void clearAll()}
                 className="cursor-pointer text-[12px] font-medium text-slate-500 transition-colors hover:text-rose-600"
               >
                 Clear all

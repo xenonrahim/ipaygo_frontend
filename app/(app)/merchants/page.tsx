@@ -9,12 +9,16 @@ import {
   useGetTransactionsQuery,
   useGetUsersQuery,
   useImpersonateMutation,
+  useReviewKYCMutation,
   useUpdateUserStatusMutation,
 } from "@/store/apiSlice";
 import { MoneyDrawer } from "../directory/MoneyDrawer";
 import { EditAccountDrawer } from "../directory/EditAccountDrawer";
 import { CreateAccountDrawer } from "../directory/CreateAccountDrawer";
+import { DeleteAccountModal } from "../directory/DeleteAccountModal";
 import { UserRatesModal } from "@/components/ui/UserRatesModal";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { UserActivityModal } from "@/components/ui/UserActivityModal";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
 import {
@@ -28,7 +32,7 @@ import {
   StatCard,
 } from "@/components/ui/primitives";
 import { Money } from "@/components/ui/preview";
-import { cn, formatDate, roleStyle } from "@/lib/cn";
+import { cn, formatDate, profilePath, roleStyle } from "@/lib/cn";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import type { User } from "@/store/authSlice";
 
@@ -59,7 +63,7 @@ const STATUS_TABS: { value: StatusTab; label: string }[] = [
 export default function MerchantsPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const { user, has, canCreateUsers, canUpdateUsers } = usePermissions();
+  const { user, has, canCreateUsers, canUpdateUsers, canDeleteUsers } = usePermissions();
   const canReadTxns = has("transactions:read");
   const canManageBalance = useAppSelector((st) => st.auth.permissions.includes("balance:manage"));
   const isAdmin = user?.role === "admin";
@@ -75,12 +79,19 @@ export default function MerchantsPage() {
   const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
   const [editTarget, setEditTarget] = useState<User | null>(null);
   const [ratesTarget, setRatesTarget] = useState<User | null>(null);
+  const [kycConfirm, setKycConfirm] = useState<{
+    user: User;
+    status: "verified" | "pending";
+  } | null>(null);
+  const [activityTarget, setActivityTarget] = useState<{ user: User; status: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
-  const { data, isLoading } = useGetUsersQuery({ role: "merchant" });
+  const { data, isLoading, refetch } = useGetUsersQuery({ role: "merchant" });
   const { data: txnData } = useGetTransactionsQuery({ limit: 500 }, { skip: !canReadTxns });
   const [impersonate] = useImpersonateMutation();
   const [updateStatus] = useUpdateUserStatusMutation();
+  const [reviewKYC] = useReviewKYCMutation();
 
   const all = useMemo(() => data?.users ?? [], [data]);
   const txns = useMemo(() => txnData?.transactions ?? [], [txnData]);
@@ -159,9 +170,23 @@ export default function MerchantsPage() {
     }
   };
 
+  const toggleKyc = async (m: User, status: "verified" | "pending") => {
+    setPendingId(m.id);
+    try {
+      await reviewKYC({ id: m.id, status }).unwrap();
+      dispatch(pushToast({ tone: status === "verified" ? "success" : "info", title: status === "verified" ? "KYC verified" : "KYC set to pending", body: `${m.name} KYC updated.` }));
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      dispatch(pushToast({ tone: "danger", title: "KYC update failed", body: e?.data?.error ?? "Rejected." }));
+    } finally {
+      setPendingId(null);
+    }
+  };
+
   const rowMenu = (m: User): (MenuItem | "divider")[] => {
     const items: (MenuItem | "divider")[] = [
-      { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${m.id}`) },
+      { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(profilePath(m)) },
+      { label: "Transactions", icon: <Icon.Receipt width={15} height={15} />, onClick: () => setActivityTarget({ user: m, status: "all" }) },
       { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(m) },
     ];
     if (canManageBalance) {
@@ -173,6 +198,18 @@ export default function MerchantsPage() {
     if (canUpdateUsers) {
       items.push({ label: "Edit profile", icon: <Icon.Edit width={15} height={15} />, onClick: () => setEditTarget(m) });
     }
+    if (isAdmin) {
+      items.push({
+        label: m.kyc_status === "verified" ? "Mark KYC pending" : "Verify KYC",
+        icon: <Icon.Shield width={15} height={15} />,
+        onClick: () =>
+          setKycConfirm({
+            user: m,
+            status: m.kyc_status === "verified" ? "pending" : "verified",
+          }),
+        disabled: pendingId === m.id,
+      });
+    }
     if (isAdmin && m.is_active) {
       items.push({ label: "Login as", icon: <Icon.Logout width={15} height={15} />, onClick: () => loginAs(m), disabled: impId === m.id });
     }
@@ -183,6 +220,15 @@ export default function MerchantsPage() {
         tone: m.is_active ? "danger" : "default",
         onClick: () => toggleStatus(m),
         disabled: pendingId === m.id,
+      });
+    }
+    if (canDeleteUsers && m.id !== user?.id) {
+      if (!canUpdateUsers) items.push("divider");
+      items.push({
+        label: "Delete permanently",
+        icon: <Icon.X width={15} height={15} />,
+        tone: "danger",
+        onClick: () => setDeleteTarget(m),
       });
     }
     return items;
@@ -231,29 +277,29 @@ export default function MerchantsPage() {
               </button>
             ))}
           </div>
-          <div className="flex flex-1 flex-wrap items-center gap-2 lg:justify-end">
-            <Select value={activityF} onChange={(e) => setActivityF(e.target.value as ActivityFilter)} className="w-[160px]">
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-1 sm:flex-wrap sm:items-center lg:justify-end">
+            <Select value={activityF} onChange={(e) => setActivityF(e.target.value as ActivityFilter)} className="w-full sm:w-[160px]">
               <option value="">All activity</option>
               <option value="pending">Has pending</option>
               <option value="completed">Has completed</option>
               <option value="failed">Has rejected</option>
               <option value="reversed">Has reversed</option>
             </Select>
-            <Select value={balanceF} onChange={(e) => setBalanceF(e.target.value as BalanceFilter)} className="w-[150px]">
+            <Select value={balanceF} onChange={(e) => setBalanceF(e.target.value as BalanceFilter)} className="w-full sm:w-[150px]">
               <option value="all">All balances</option>
               <option value="credit">In credit (+)</option>
               <option value="zero">Zero balance</option>
               <option value="overdue">Overdue (−)</option>
             </Select>
-            <Select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="w-[150px]">
+            <Select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="w-full sm:w-[150px]">
               <option value="balance">Sort: Balance</option>
               <option value="pending">Sort: Pending</option>
               <option value="name">Sort: Name</option>
               <option value="joined">Sort: Newest</option>
             </Select>
-            <div className="relative flex-1 lg:w-[220px] lg:flex-none">
+            <div className="relative w-full sm:flex-1 lg:w-[220px] lg:flex-none">
               <Icon.Search width={16} height={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search merchants…" aria-label="Search merchants"
+              <input type="search" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search merchants…" aria-label="Search merchants"
                 className="h-9.5 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none" />
             </div>
           </div>
@@ -275,7 +321,7 @@ export default function MerchantsPage() {
             }
           />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="h-scroll overflow-x-auto">
             <table className="w-full min-w-[920px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
@@ -295,16 +341,29 @@ export default function MerchantsPage() {
                   return (
                     <tr key={m.id} className="transition-colors hover:bg-slate-50/70">
                       <td className="px-5 py-3">
-                        <button onClick={() => router.push(`/directory/${m.id}`)} className="flex cursor-pointer items-center gap-3 text-left">
-                          <Avatar name={m.name} size="sm" color={ms.avatar} />
-                          <div className="min-w-0">
-                            <p className="flex items-center gap-2 truncate text-[13.5px] font-medium text-slate-900 hover:text-brand-700">
-                              {m.name}
-                              {badgeCount > 0 && <span className={cn("rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold", ACTIVITY_BADGE[badgeStatus])}>{badgeCount} {ACTIVITY_LABEL[badgeStatus]}</span>}
-                            </p>
-                            <p className="truncate text-[12px] text-slate-500">{m.email} · #{m.id}</p>
-                          </div>
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <button onClick={() => router.push(profilePath(m))} className="flex cursor-pointer items-center gap-3 text-left">
+                            <Avatar name={m.name} size="sm" color={ms.avatar} />
+                            <div className="min-w-0">
+                              <p className="truncate text-[13.5px] font-medium text-slate-900 hover:text-brand-700">
+                                {m.name}
+                              </p>
+                              <p className="truncate text-[12px] text-slate-500">{m.email}</p>
+                            </div>
+                          </button>
+                          {badgeCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setActivityTarget({ user: m, status: badgeStatus })}
+                              className={cn(
+                                "shrink-0 cursor-pointer rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-opacity hover:opacity-80",
+                                ACTIVITY_BADGE[badgeStatus]
+                              )}
+                            >
+                              {badgeCount} {ACTIVITY_LABEL[badgeStatus]}
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className="px-5 py-3 text-right">
                         <span className={cn("tnum text-[13px] font-semibold", m.balance < 0 ? "text-rose-600" : m.balance > 0 ? "text-slate-900" : "text-slate-400")}><Money amount={m.balance} /></span>
@@ -315,8 +374,13 @@ export default function MerchantsPage() {
                       <td className="px-5 py-3">
                         <span className={cn("inline-flex items-center gap-1.5 text-[12.5px] font-medium", m.is_active ? "text-emerald-700" : "text-rose-600")}>
                           <span className={cn("h-1.5 w-1.5 rounded-full", m.is_active ? "bg-emerald-500" : "bg-rose-500")} />
-                          {m.is_active ? "Active" : "Disabled"}
+                          {m.is_active ? "Active" : "Blocked"}
                         </span>
+                        {m.kyc_status && m.kyc_status !== "verified" && (
+                          <p className={cn("mt-0.5 text-[10.5px] font-semibold", m.kyc_status === "rejected" ? "text-rose-600" : "text-amber-600")}>
+                            KYC {m.kyc_status}
+                          </p>
+                        )}
                       </td>
                       <td className="px-5 py-3 text-[12.5px] text-slate-500">{formatDate(m.created_at)}</td>
                       <td className="px-5 py-3">
@@ -334,8 +398,54 @@ export default function MerchantsPage() {
 
       {canManageBalance && <MoneyDrawer open={moneyTarget !== null} onClose={() => setMoneyTarget(null)} account={moneyTarget} initialDirection={moneyDir} />}
       {canUpdateUsers && <EditAccountDrawer open={editTarget !== null} onClose={() => setEditTarget(null)} account={editTarget} currentUser={user} />}
-      {canCreateUsers && <CreateAccountDrawer open={createOpen} onClose={() => setCreateOpen(false)} currentUser={user} defaultRole="merchant" />}
+      {canCreateUsers && (
+        <CreateAccountDrawer
+          open={createOpen}
+          onClose={() => setCreateOpen(false)}
+          currentUser={user}
+          defaultRole="merchant"
+          lockRole
+          onCreated={() => {
+            setQuery("");
+            setStatusTab("all");
+            setBalanceF("all");
+            setActivityF("");
+            setSortKey("joined");
+            refetch();
+          }}
+        />
+      )}
       <UserRatesModal target={ratesTarget} onClose={() => setRatesTarget(null)} canEdit={canManageBalance || canUpdateUsers} />
+      <ConfirmModal
+        open={kycConfirm !== null}
+        onClose={() => setKycConfirm(null)}
+        title={kycConfirm?.status === "verified" ? "Verify KYC" : "Mark KYC pending"}
+        description={
+          kycConfirm
+            ? kycConfirm.status === "verified"
+              ? `Approve and verify KYC for ${kycConfirm.user.name}?`
+              : `Reset ${kycConfirm.user.name}'s KYC status back to pending?`
+            : ""
+        }
+        confirmLabel={kycConfirm?.status === "verified" ? "Confirm verify" : "Confirm"}
+        tone={kycConfirm?.status === "verified" ? "primary" : "warning"}
+        loading={kycConfirm !== null && pendingId === kycConfirm.user.id}
+        onConfirm={async () => {
+          if (!kycConfirm) return;
+          const { user: targetUser, status } = kycConfirm;
+          setKycConfirm(null);
+          await toggleKyc(targetUser, status);
+        }}
+      />
+      <UserActivityModal
+        target={activityTarget?.user ?? null}
+        status={activityTarget?.status}
+        transactions={txns}
+        onClose={() => setActivityTarget(null)}
+      />
+      {canDeleteUsers && (
+        <DeleteAccountModal target={deleteTarget} onClose={() => setDeleteTarget(null)} />
+      )}
     </>
   );
 }

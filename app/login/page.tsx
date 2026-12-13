@@ -3,12 +3,21 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { useLoginMutation } from "@/store/apiSlice";
+import {
+  useForgotPasswordMutation,
+  useGetBrandSettingsQuery,
+  useGetPublicPartnersQuery,
+  useLoginMutation,
+  useRegisterMutation,
+  useResetPasswordMutation,
+} from "@/store/apiSlice";
 import { setCredentials } from "@/store/authSlice";
 import { notify, pushToast } from "@/store/uiSlice";
 import { Icon, Logo } from "@/components/ui/Icons";
-import { Button, Field, Input } from "@/components/ui/primitives";
+import { Modal } from "@/components/ui/Modal";
+import { Button, Field, Input, Select } from "@/components/ui/primitives";
 import { cn, roleStyle } from "@/lib/cn";
+import { optimizeFileToDataUrl } from "@/lib/image";
 
 const DEMO = [
   { role: "admin", email: "admin@gateway.local", blurb: "Full console access" },
@@ -27,16 +36,103 @@ export default function LoginPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const { token, hydrated } = useAppSelector((s) => s.auth);
-  const [login, { isLoading }] = useLoginMutation();
+  const [login, { isLoading: signingIn }] = useLoginMutation();
+  const [registerAccount, { isLoading: registering }] = useRegisterMutation();
+  const [forgotPassword, { isLoading: sendingReset }] = useForgotPasswordMutation();
+  const [resetPassword, { isLoading: resettingPassword }] = useResetPasswordMutation();
 
+  // Forgot / Reset password modal state
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState<"email" | "reset">("email");
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [devResetCode, setDevResetCode] = useState("");
+  const [resetNewPass, setResetNewPass] = useState("");
+  const [forgotErr, setForgotErr] = useState<string | null>(null);
+
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const { data: partnersData } = useGetPublicPartnersQuery(undefined, { skip: mode !== "register" });
+  const partners = partnersData?.partners ?? [];
+
+  // Login state
   const [email, setEmail] = useState("admin@gateway.local");
   const [password, setPassword] = useState("password123");
   const [showPassword, setShowPassword] = useState(false);
+
+  // Register + KYC state
+  const [regRole, setRegRole] = useState<"merchant" | "partner" | "agent">("merchant");
+  const [regName, setRegName] = useState("");
+  const [regEmail, setRegEmail] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [regPartnerId, setRegPartnerId] = useState("");
+  const [kycPhone, setKycPhone] = useState("");
+  const [kycNid, setKycNid] = useState("");
+  const [kycBusiness, setKycBusiness] = useState("");
+  const [kycPhoto, setKycPhoto] = useState("");
+  const [kycDocument, setKycDocument] = useState("");
+
   const [error, setError] = useState<string | null>(null);
+  const { data: brandData } = useGetBrandSettingsQuery();
+  const brand = brandData?.brand;
+  const isLoading = signingIn || registering;
 
   useEffect(() => {
     if (hydrated && token) router.replace("/overview");
   }, [hydrated, token, router]);
+
+  const handleImageUpload = async (setter: (v: string) => void, file?: File | null) => {
+    if (!file) return;
+    setError(null);
+    try {
+      const res = await optimizeFileToDataUrl(file);
+      setter(res.dataUrl);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not process image.");
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await registerAccount({
+        name: regName,
+        email: regEmail,
+        password: regPassword,
+        role: regRole,
+        partner_id: regRole === "agent" && regPartnerId ? Number(regPartnerId) : null,
+        kyc_phone: kycPhone,
+        kyc_nid: kycNid,
+        kyc_business: kycBusiness,
+        kyc_photo: kycPhoto,
+        kyc_document: kycDocument,
+      }).unwrap();
+      dispatch(setCredentials(res));
+      dispatch(
+        notify({
+          tone: "warning",
+          title: "Account created · KYC Pending",
+          body: "Your account is awaiting admin KYC verification.",
+        })
+      );
+      dispatch(
+        pushToast({
+          tone: "info",
+          title: "Account created!",
+          body: "Waiting for admin KYC verification before transacting.",
+        })
+      );
+      router.replace("/overview");
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string }; status?: number | string };
+      setError(
+        e?.data?.error ??
+          (e?.status === "FETCH_ERROR"
+            ? "Cannot reach the gateway API. Is the backend running on port 8081?"
+            : "Registration failed. Check your details and try again.")
+      );
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,26 +166,66 @@ export default function LoginPage() {
       <div className="flex w-full flex-col justify-center px-5 py-10 sm:px-10 lg:w-[52%] lg:px-16 xl:px-24">
         <div className="mx-auto w-full max-w-[400px]">
           <div className="mb-9 flex items-center gap-2.5">
-            <Logo className="h-9 w-9 rounded-[10px]" />
+            {brand?.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={brand.logo_url}
+                alt={brand.brand_name || "Brand"}
+                className="h-9 w-9 rounded-[10px] border border-line bg-white object-contain p-0.5"
+              />
+            ) : (
+              <Logo className="h-9 w-9 rounded-[10px]" />
+            )}
             <div className="leading-none">
               <p className="text-[15px] font-semibold tracking-[-0.015em] text-slate-900">
-                New Gateway
+                {brand?.brand_name || "New Gateway"}
               </p>
               <p className="mt-1 text-[11.5px] font-medium text-slate-400">
-                Control Console
+                {brand?.tagline || "Control Console"}
               </p>
             </div>
           </div>
 
-          <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-slate-900">
-            Sign in to your workspace
-          </h1>
-          <p className="mt-1.5 text-[14px] text-slate-500">
-            Your role determines what you can see and change.
-          </p>
+          <div className="mb-6 flex items-center gap-1 rounded-xl bg-sunken p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMode("login");
+                setError(null);
+              }}
+              className={cn(
+                "flex-1 cursor-pointer rounded-lg py-2 text-[13px] font-semibold transition-all",
+                mode === "login" ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"
+              )}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("register");
+                setError(null);
+              }}
+              className={cn(
+                "flex-1 cursor-pointer rounded-lg py-2 text-[13px] font-semibold transition-all",
+                mode === "register" ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"
+              )}
+            >
+              Create account
+            </button>
+          </div>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-4">
-            <Field label="Email address">
+          {mode === "login" ? (
+            <>
+              <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-slate-900">
+                Sign in to your workspace
+              </h1>
+              <p className="mt-1.5 text-[14px] text-slate-500">
+                Your role determines what you can see and change.
+              </p>
+
+              <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            <Field label="Email address" required>
               <div className="relative">
                 <Icon.Mail
                   width={16}
@@ -108,7 +244,27 @@ export default function LoginPage() {
               </div>
             </Field>
 
-            <Field label="Password">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[12.5px] font-medium text-slate-700">
+                  Password<span className="ml-0.5 text-rose-500" aria-hidden="true">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotEmail(email);
+                    setForgotStep("email");
+                    setResetCode("");
+                    setDevResetCode("");
+                    setResetNewPass("");
+                    setForgotErr(null);
+                    setForgotOpen(true);
+                  }}
+                  className="cursor-pointer text-[12px] font-medium text-brand-600 hover:text-brand-700 hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <div className="relative">
                 <Icon.Lock
                   width={16}
@@ -132,7 +288,7 @@ export default function LoginPage() {
                   {showPassword ? "Hide" : "Show"}
                 </button>
               </div>
-            </Field>
+            </div>
 
             {error && (
               <div
@@ -204,6 +360,147 @@ export default function LoginPage() {
               </code>
             </p>
           </div>
+            </>
+          ) : (
+            <>
+              <h1 className="text-[24px] font-semibold tracking-[-0.025em] text-slate-900">
+                Register &amp; submit KYC
+              </h1>
+              <p className="mt-1 text-[13.5px] text-slate-500">
+                Create a Merchant, Partner, or Agent account. Admin verification is required before transacting.
+              </p>
+
+              <form onSubmit={handleRegister} className="mt-5 space-y-3.5">
+                <div>
+                  <span className="mb-1.5 block text-[12.5px] font-medium text-slate-700">Account type</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(["merchant", "partner", "agent"] as const).map((r) => {
+                      const rs = roleStyle(r);
+                      const active = regRole === r;
+                      return (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setRegRole(r)}
+                          className={cn(
+                            "cursor-pointer rounded-lg border px-2.5 py-2 text-center text-[12.5px] font-semibold transition-all",
+                            active
+                              ? "border-brand-400 bg-brand-50 text-brand-700 shadow-ring"
+                              : "border-line bg-white text-slate-600 hover:border-slate-300"
+                          )}
+                        >
+                          {rs.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="Full name" required>
+                    <Input required value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="Your full name" />
+                  </Field>
+                  <Field label="Phone / WhatsApp" required>
+                    <Input required value={kycPhone} onChange={(e) => setKycPhone(e.target.value)} placeholder="017XXXXXXXX" />
+                  </Field>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="Email address" required>
+                    <Input type="email" required value={regEmail} onChange={(e) => setRegEmail(e.target.value)} placeholder="you@example.com" />
+                  </Field>
+                  <Field label="Password" hint="min 6 chars" required>
+                    <Input type="password" required minLength={6} value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder="••••••••" />
+                  </Field>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="NID / Passport / Trade ID" required>
+                    <Input required value={kycNid} onChange={(e) => setKycNid(e.target.value)} placeholder="1234567890" />
+                  </Field>
+                  <Field label="Business / Shop name" hint="optional">
+                    <Input value={kycBusiness} onChange={(e) => setKycBusiness(e.target.value)} placeholder="Acme Enterprise" />
+                  </Field>
+                </div>
+
+                {regRole === "agent" && (
+                  <Field label="Preferred partner" hint="optional — admin can assign">
+                    <Select value={regPartnerId} onChange={(e) => setRegPartnerId(e.target.value)}>
+                      <option value="">Assign during verification</option>
+                      {partners.map((p) => (
+                        <option key={p.id} value={String(p.id)}>{p.name}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <span className="mb-1.5 block text-[12px] font-medium text-slate-700">Your Photo / Selfie</span>
+                    <div className="flex items-center gap-2.5 rounded-lg border border-line bg-sunken/30 p-2">
+                      {kycPhoto ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={kycPhoto} alt="Selfie preview" className="h-10 w-10 shrink-0 rounded-lg object-cover border border-line" />
+                      ) : (
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
+                          <Icon.User width={16} height={16} />
+                        </span>
+                      )}
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-line bg-white px-2.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50">
+                          <Icon.Plus width={13} height={13} />
+                          {kycPhoto ? "Change" : "Upload photo"}
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => { void handleImageUpload(setKycPhoto, e.target.files?.[0]); e.target.value = ""; }} />
+                        </label>
+                        {kycPhoto && (
+                          <button type="button" onClick={() => setKycPhoto("")} className="cursor-pointer text-[11.5px] text-rose-600 hover:underline">
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="mb-1.5 block text-[12px] font-medium text-slate-700">NID / Trade License</span>
+                    <div className="flex items-center gap-2.5 rounded-lg border border-line bg-sunken/30 p-2">
+                      {kycDocument && (kycDocument.startsWith("data:image") || /\.(png|jpe?g|webp|gif|svg)$/i.test(kycDocument)) ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={kycDocument} alt="Document preview" className="h-10 w-10 shrink-0 rounded-lg object-cover border border-line" />
+                      ) : (
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
+                          <Icon.Shield width={16} height={16} />
+                        </span>
+                      )}
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-line bg-white px-2.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50">
+                          <Icon.Plus width={13} height={13} />
+                          {kycDocument ? "Change" : "Upload NID"}
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => { void handleImageUpload(setKycDocument, e.target.files?.[0]); e.target.value = ""; }} />
+                        </label>
+                        {kycDocument && (
+                          <button type="button" onClick={() => setKycDocument("")} className="cursor-pointer text-[11.5px] text-rose-600 hover:underline">
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {error && (
+                  <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5">
+                    <Icon.Alert width={16} height={16} className="mt-px shrink-0 text-rose-500" />
+                    <p className="text-[12.5px] leading-5 text-rose-700">{error}</p>
+                  </div>
+                )}
+
+                <Button type="submit" variant="primary" loading={isLoading} className="h-11 w-full text-[14px]">
+                  {isLoading ? "Submitting KYC…" : "Create account & submit KYC"}
+                </Button>
+              </form>
+            </>
+          )}
         </div>
       </div>
 
@@ -261,6 +558,133 @@ export default function LoginPage() {
           </ul>
         </div>
       </div>
+
+      <Modal
+        open={forgotOpen}
+        onClose={() => setForgotOpen(false)}
+        maxWidth="max-w-md"
+        title={forgotStep === "email" ? "Forgot password" : "Reset your password"}
+        subtitle={
+          forgotStep === "email"
+            ? "Enter your account email to generate a 6-digit reset code."
+            : `Enter the 6-digit code for ${forgotEmail} and choose a new password.`
+        }
+      >
+        {forgotStep === "email" ? (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setForgotErr(null);
+              try {
+                const res = await forgotPassword({ email: forgotEmail }).unwrap();
+                if (res.reset_code) {
+                  setDevResetCode(res.reset_code);
+                  setResetCode(res.reset_code);
+                }
+                setForgotStep("reset");
+              } catch (err: unknown) {
+                const er = err as { data?: { error?: string } };
+                setForgotErr(er?.data?.error ?? "Could not send reset code.");
+              }
+            }}
+            className="space-y-4"
+          >
+            <Field label="Account email" required>
+              <Input
+                type="email"
+                required
+                value={forgotEmail}
+                onChange={(e) => setForgotEmail(e.target.value)}
+                placeholder="name@gateway.local"
+              />
+            </Field>
+            {forgotErr && (
+              <p className="text-[12.5px] font-medium text-rose-600">{forgotErr}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setForgotOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" loading={sendingReset}>
+                Get reset code
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setForgotErr(null);
+              try {
+                await resetPassword({
+                  email: forgotEmail,
+                  code: resetCode,
+                  new_password: resetNewPass,
+                }).unwrap();
+                setEmail(forgotEmail);
+                setPassword(resetNewPass);
+                setForgotOpen(false);
+                dispatch(
+                  pushToast({
+                    tone: "success",
+                    title: "Password reset",
+                    body: "You can now sign in with your new password.",
+                  })
+                );
+              } catch (err: unknown) {
+                const er = err as { data?: { error?: string } };
+                setForgotErr(er?.data?.error ?? "Reset failed.");
+              }
+            }}
+            className="space-y-3.5"
+          >
+            {devResetCode && (
+              <div className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-[12.5px] text-brand-800">
+                Reset code: <span className="font-mono font-bold">{devResetCode}</span> (valid 15 min)
+              </div>
+            )}
+            <Field label="6-digit reset code" required>
+              <Input
+                required
+                value={resetCode}
+                onChange={(e) => setResetCode(e.target.value)}
+                placeholder="123456"
+                className="font-mono"
+              />
+            </Field>
+            <Field label="New password" hint="min 6 chars" required>
+              <Input
+                type="password"
+                required
+                minLength={6}
+                value={resetNewPass}
+                onChange={(e) => setResetNewPass(e.target.value)}
+                placeholder="••••••••"
+              />
+            </Field>
+            {forgotErr && (
+              <p className="text-[12.5px] font-medium text-rose-600">{forgotErr}</p>
+            )}
+            <div className="flex items-center justify-between pt-1">
+              <button
+                type="button"
+                onClick={() => setForgotStep("email")}
+                className="cursor-pointer text-[12px] font-medium text-slate-500 hover:text-slate-800"
+              >
+                ← Change email
+              </button>
+              <div className="flex gap-2">
+                <Button type="button" variant="secondary" onClick={() => setForgotOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" loading={resettingPassword}>
+                  Reset password
+                </Button>
+              </div>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

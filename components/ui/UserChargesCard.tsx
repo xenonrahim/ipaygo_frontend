@@ -115,33 +115,12 @@ export function UserChargesCard({
     <Card className="mb-6">
       <CardHeader
         title="Charges & commissions"
-        subtitle="Set per-MFS & type overrides (e.g. bKash P2P, Nagad P2C) or fallback rates for this account."
+        subtitle="Set per-MFS & type rates (e.g. bKash Personal, Nagad Merchant). No fallback rates apply."
       />
-
-      {/* Fallback rates */}
-      <form onSubmit={save} className="grid grid-cols-1 gap-4 border-b border-line-soft p-5 sm:grid-cols-2 lg:grid-cols-5 lg:items-end">
-        <Field label="Fallback dep charge (%)">
-          <Input type="number" min="0" max="100" step="0.01" disabled={!canEdit} value={depCharge} onChange={(e) => setDepCharge(e.target.value)} className="font-mono" />
-        </Field>
-        <Field label="Fallback wd charge (%)">
-          <Input type="number" min="0" max="100" step="0.01" disabled={!canEdit} value={wdCharge} onChange={(e) => setWdCharge(e.target.value)} className="font-mono" />
-        </Field>
-        <Field label="Fallback dep comm (%)">
-          <Input type="number" min="0" max="100" step="0.01" disabled={!canEdit} value={depComm} onChange={(e) => setDepComm(e.target.value)} className="font-mono" />
-        </Field>
-        <Field label="Fallback wd comm (%)">
-          <Input type="number" min="0" max="100" step="0.01" disabled={!canEdit} value={wdComm} onChange={(e) => setWdComm(e.target.value)} className="font-mono" />
-        </Field>
-        {canEdit && (
-          <Button type="submit" variant="secondary" loading={isLoading} className="w-full">
-            Save fallback
-          </Button>
-        )}
-      </form>
 
       {/* Per-MFS + Type overrides */}
       {canEdit && (
-        <form onSubmit={saveOverride} className="grid grid-cols-2 gap-3 border-b border-line-soft bg-sunken/30 p-4 sm:grid-cols-4 lg:grid-cols-7 lg:items-end">
+        <form onSubmit={saveOverride} className="grid grid-cols-2 gap-3 border-b border-line-soft bg-sunken/30 p-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 xl:items-end">
           <div>
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Operator</label>
             <Select value={provider} onChange={(e) => setProvider(e.target.value as MFSProvider)}>
@@ -153,9 +132,9 @@ export function UserChargesCard({
           <div>
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Type</label>
             <Select value={mfsType} onChange={(e) => setMfsType(e.target.value as MFSType)}>
-              <option value="p2p">P2P</option>
-              <option value="p2c">P2C</option>
-              <option value="p2a">P2A</option>
+              <option value="p2p">Personal</option>
+              <option value="p2c">Merchant</option>
+              <option value="p2a">Agent</option>
             </Select>
           </div>
           <div>
@@ -174,14 +153,14 @@ export function UserChargesCard({
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Wd Comm %</label>
             <Input type="number" min="0" max="100" step="0.01" value={mWdComm} onChange={(e) => setMWdComm(e.target.value)} className="font-mono" />
           </div>
-          <Button type="submit" variant="primary" loading={savingMFS} className="w-full">
+          <Button type="submit" variant="primary" loading={savingMFS} className="col-span-2 w-full sm:col-span-3 lg:col-span-4 xl:col-span-1">
             Save rule
           </Button>
         </form>
       )}
 
       {mfsOverrides.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="h-scroll overflow-x-auto">
           <table className="w-full min-w-[680px] border-collapse text-left">
             <thead>
               <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">

@@ -9,13 +9,13 @@ import {
   type MFSProviderSetting,
 } from "@/store/apiSlice";
 import { MFS_PROVIDER_STYLE } from "@/components/ui/MfsAccountsCard";
+import { formatBytes, optimizeFileToDataUrl } from "@/lib/image";
 import { Drawer } from "@/components/ui/Drawer";
 import { Icon } from "@/components/ui/Icons";
 import {
   Badge,
   Button,
   Card,
-  CardHeader,
   Field,
   Input,
   PageHeader,
@@ -39,6 +39,9 @@ export default function MfsSettingsPage() {
   const [newCode, setNewCode] = useState("");
   const [newName, setNewName] = useState("");
   const [newLogo, setNewLogo] = useState("");
+  const [newP2P, setNewP2P] = useState(true);
+  const [newP2C, setNewP2C] = useState(true);
+  const [newP2A, setNewP2A] = useState(true);
   const [adding, setAdding] = useState(false);
 
   if (!user) return null;
@@ -58,29 +61,37 @@ export default function MfsSettingsPage() {
     }));
   };
 
-  const handleFileUpload = (p: MFSProviderSetting, file?: File | null) => {
+  const handleFileUpload = async (p: MFSProviderSetting, file?: File | null) => {
     if (!file) return;
-    if (file.size > 500 * 1024) {
+    try {
+      const res = await optimizeFileToDataUrl(file, { maxBytes: 250 * 1024 });
+      setField(p, "logo_url", res.dataUrl);
+      if (res.wasOptimized) {
+        dispatch(
+          pushToast({
+            tone: "info",
+            title: "Logo optimized",
+            body: `Compressed ${formatBytes(res.originalBytes)} → ${formatBytes(res.finalBytes)}`,
+          })
+        );
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Could not process image.";
       dispatch(
         pushToast({
           tone: "danger",
-          title: "Logo too large",
-          body: "Please choose an image smaller than 500 KB.",
+          title: "Invalid logo",
+          body: msg,
         })
       );
-      return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setField(p, "logo_url", reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const saveProvider = async (p: MFSProviderSetting) => {
     const row = getDraft(p);
+    const fbMin = Number(row.min_amount ?? 10);
+    const fbMax = Number(row.max_amount ?? 25000);
+    const fbDaily = Number(row.daily_limit ?? 200000);
     setSavingCode(p.code);
     try {
       await upsertProvider({
@@ -88,12 +99,27 @@ export default function MfsSettingsPage() {
         name: row.name,
         logo_url: row.logo_url,
         is_active: row.is_active,
+        p2p_enabled: row.p2p_enabled ?? true,
+        p2c_enabled: row.p2c_enabled ?? true,
+        p2a_enabled: row.p2a_enabled ?? true,
+        min_amount: fbMin,
+        max_amount: fbMax,
+        daily_limit: fbDaily,
+        p2p_min_amount: Number(row.p2p_min_amount ?? fbMin),
+        p2p_max_amount: Number(row.p2p_max_amount ?? fbMax),
+        p2p_daily_limit: Number(row.p2p_daily_limit ?? fbDaily),
+        p2c_min_amount: Number(row.p2c_min_amount ?? fbMin),
+        p2c_max_amount: Number(row.p2c_max_amount ?? fbMax),
+        p2c_daily_limit: Number(row.p2c_daily_limit ?? fbDaily),
+        p2a_min_amount: Number(row.p2a_min_amount ?? fbMin),
+        p2a_max_amount: Number(row.p2a_max_amount ?? fbMax),
+        p2a_daily_limit: Number(row.p2a_daily_limit ?? fbDaily),
       }).unwrap();
       dispatch(
         pushToast({
           tone: "success",
           title: "MFS setting saved",
-          body: `${row.name} logo and status updated.`,
+          body: `${row.name} settings, channels and limits updated.`,
         })
       );
     } catch (err: unknown) {
@@ -121,11 +147,17 @@ export default function MfsSettingsPage() {
         name: newName.trim(),
         logo_url: newLogo.trim(),
         is_active: true,
+        p2p_enabled: newP2P,
+        p2c_enabled: newP2C,
+        p2a_enabled: newP2A,
       }).unwrap();
       dispatch(pushToast({ tone: "success", title: "Operator added", body: newName.trim() }));
       setNewCode("");
       setNewName("");
       setNewLogo("");
+      setNewP2P(true);
+      setNewP2C(true);
+      setNewP2A(true);
       setAddOpen(false);
     } catch (err: unknown) {
       const e = err as { data?: { error?: string } };
@@ -139,7 +171,7 @@ export default function MfsSettingsPage() {
     <>
       <PageHeader
         title="MFS Settings"
-        description="Manage MFS operators (bKash, Nagad, Rocket), upload operator logos, and toggle availability."
+        description="Manage MFS operators (bKash, Nagad, Rocket), upload logos, toggle channels, and set default per-SIM limits."
         icon={<Icon.Card width={20} height={20} />}
         action={
           canEdit ? (
@@ -151,15 +183,15 @@ export default function MfsSettingsPage() {
       />
 
       {isLoading ? (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Card key={i} className="p-5">
-              <Skeleton className="h-40 w-full" />
-            </Card>
-          ))}
-        </div>
+        <Card className="p-5">
+          <div className="space-y-3">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-14 w-full" />
+            ))}
+          </div>
+        </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+        <div className="space-y-4">
           {providers.map((p) => {
             const row = getDraft(p);
             const style =
@@ -169,103 +201,170 @@ export default function MfsSettingsPage() {
                 dot: "bg-slate-500",
               };
 
-            return (
-              <Card key={p.code} className="flex flex-col">
-                <CardHeader
-                  title={
-                    <div className="flex items-center gap-2">
-                      <span>{row.name}</span>
-                      <Badge className={style.cls} dot={style.dot}>
-                        {p.code}
-                      </Badge>
-                    </div>
-                  }
-                  action={
-                    <Switch
-                      checked={row.is_active}
-                      disabled={!canEdit}
-                      label={`Toggle ${row.name}`}
-                      onChange={() => setField(p, "is_active", !row.is_active)}
-                    />
-                  }
-                />
+            const fbMin = row.min_amount ?? 10;
+            const fbMax = row.max_amount ?? 25000;
+            const fbDaily = row.daily_limit ?? 200000;
 
-                <div className="flex-1 space-y-4 p-5">
-                  {/* Logo Preview & Upload */}
-                  <div className="flex items-center gap-4">
-                    <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-sunken/50">
+            const channels = [
+              {
+                label: "Personal",
+                enabledKey: "p2p_enabled" as const,
+                minKey: "p2p_min_amount" as const,
+                maxKey: "p2p_max_amount" as const,
+                dailyKey: "p2p_daily_limit" as const,
+              },
+              {
+                label: "Merchant",
+                enabledKey: "p2c_enabled" as const,
+                minKey: "p2c_min_amount" as const,
+                maxKey: "p2c_max_amount" as const,
+                dailyKey: "p2c_daily_limit" as const,
+              },
+              {
+                label: "Agent",
+                enabledKey: "p2a_enabled" as const,
+                minKey: "p2a_min_amount" as const,
+                maxKey: "p2a_max_amount" as const,
+                dailyKey: "p2a_daily_limit" as const,
+              },
+            ];
+
+            return (
+              <Card key={p.code} className="overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line-soft bg-sunken/40 px-5 py-3.5">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
                       {row.logo_url ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={row.logo_url}
                           alt={row.name}
-                          className="h-full w-full object-contain p-1.5"
+                          className="h-full w-full object-contain p-1"
                         />
                       ) : (
-                        <span className="text-[13px] font-bold uppercase text-slate-400">
+                        <span className="text-[11px] font-bold uppercase text-slate-400">
                           {p.code}
                         </span>
                       )}
                     </div>
-                    <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Input
+                          value={row.name}
+                          disabled={!canEdit}
+                          onChange={(e) => setField(p, "name", e.target.value)}
+                          className="h-8 w-36 text-[13px] font-semibold"
+                        />
+                        <Badge className={style.cls} dot={style.dot}>
+                          {p.code}
+                        </Badge>
+                      </div>
                       {canEdit && (
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] font-medium text-slate-700 transition-colors hover:bg-slate-50">
-                          <Icon.Plus width={14} height={14} />
-                          Upload logo
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(e) => handleFileUpload(p, e.target.files?.[0])}
-                          />
-                        </label>
+                        <div className="flex items-center gap-2.5 text-[11px]">
+                          <label className="cursor-pointer font-medium text-brand-600 hover:underline">
+                            Upload logo
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                void handleFileUpload(p, e.target.files?.[0]);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                          {row.logo_url && (
+                            <button
+                              type="button"
+                              onClick={() => setField(p, "logo_url", "")}
+                              className="cursor-pointer font-medium text-rose-600 hover:underline"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
                       )}
-                      {row.logo_url && canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => setField(p, "logo_url", "")}
-                          className="ml-2 cursor-pointer text-[12px] font-medium text-rose-600 hover:text-rose-700"
-                        >
-                          Remove
-                        </button>
-                      )}
-                      <p className="text-[11px] text-slate-400">
-                        PNG, SVG or JPG up to 500 KB
-                      </p>
                     </div>
                   </div>
 
-                  <Field label="Display name">
-                    <Input
-                      value={row.name}
-                      disabled={!canEdit}
-                      onChange={(e) => setField(p, "name", e.target.value)}
-                    />
-                  </Field>
-
-                  <Field label="Logo URL" hint="or upload above">
-                    <Input
-                      value={row.logo_url}
-                      disabled={!canEdit}
-                      onChange={(e) => setField(p, "logo_url", e.target.value)}
-                      placeholder="https://…/logo.png"
-                      className="font-mono text-[12px]"
-                    />
-                  </Field>
+                  <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={row.is_active}
+                        disabled={!canEdit}
+                        label={`Toggle ${row.name}`}
+                        onChange={() => setField(p, "is_active", !row.is_active)}
+                      />
+                      <span className="text-[12.5px] font-medium text-slate-700">
+                        {row.is_active ? "Active" : "Paused"}
+                      </span>
+                    </div>
+                    {canEdit && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={savingCode === p.code}
+                        onClick={() => saveProvider(p)}
+                      >
+                        Save
+                      </Button>
+                    )}
+                  </div>
                 </div>
 
-                {canEdit && (
-                  <div className="border-t border-line-soft px-5 py-3.5">
-                    <Button
-                      variant="primary"
-                      loading={savingCode === p.code}
-                      onClick={() => saveProvider(p)}
-                      className="w-full"
-                    >
-                      Save {row.name}
-                    </Button>
+                <div className="divide-y divide-line-soft">
+                  <div className="grid grid-cols-[170px_1fr_1fr_1fr] items-center gap-3 bg-sunken/20 px-5 py-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+                    <span>Channel</span>
+                    <span>Min (BDT)</span>
+                    <span>Max (BDT)</span>
+                    <span>Daily Limit (BDT)</span>
                   </div>
-                )}
+                  {channels.map((ch) => {
+                    const enabled = row[ch.enabledKey] ?? true;
+                    return (
+                      <div
+                        key={ch.enabledKey}
+                        className="grid grid-cols-[170px_1fr_1fr_1fr] items-center gap-3 px-5 py-2.5 transition-colors hover:bg-slate-50/60"
+                      >
+                        <div className="flex items-center justify-between rounded-lg border border-line bg-sunken/40 px-2.5 py-1.5">
+                          <span className="text-[12px] font-semibold text-slate-700">
+                            {ch.label}
+                          </span>
+                          <Switch
+                            checked={enabled}
+                            disabled={!canEdit}
+                            label={`Toggle ${row.name} ${ch.label}`}
+                            onChange={() => setField(p, ch.enabledKey, !enabled)}
+                          />
+                        </div>
+                        <Input
+                          type="number"
+                          min="0"
+                          value={String(row[ch.minKey] ?? fbMin)}
+                          disabled={!canEdit || !enabled}
+                          onChange={(e) => setField(p, ch.minKey, Number(e.target.value))}
+                          className="h-8 font-mono text-[12.5px]"
+                        />
+                        <Input
+                          type="number"
+                          min="0"
+                          value={String(row[ch.maxKey] ?? fbMax)}
+                          disabled={!canEdit || !enabled}
+                          onChange={(e) => setField(p, ch.maxKey, Number(e.target.value))}
+                          className="h-8 font-mono text-[12.5px]"
+                        />
+                        <Input
+                          type="number"
+                          min="0"
+                          value={String(row[ch.dailyKey] ?? fbDaily)}
+                          disabled={!canEdit || !enabled}
+                          onChange={(e) => setField(p, ch.dailyKey, Number(e.target.value))}
+                          className="h-8 font-mono text-[12.5px]"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
               </Card>
             );
           })}
@@ -279,15 +378,32 @@ export default function MfsSettingsPage() {
         subtitle="Add a new mobile financial service operator with a logo."
       >
         <form onSubmit={handleAddOperator} className="space-y-4">
-          <Field label="Operator code" hint="lowercase, e.g. upay">
+          <Field label="Operator code" hint="lowercase, e.g. upay" required>
             <Input value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="upay" />
           </Field>
-          <Field label="Display name">
+          <Field label="Display name" required>
             <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Upay" />
           </Field>
           <Field label="Logo URL" hint="optional">
             <Input value={newLogo} onChange={(e) => setNewLogo(e.target.value)} placeholder="https://…/logo.png" />
           </Field>
+          <div>
+            <p className="mb-1.5 text-[12.5px] font-medium text-slate-700">Channel availability</p>
+            <div className="divide-y divide-line-soft rounded-xl border border-line bg-sunken/40">
+              <div className="flex items-center justify-between px-3 py-2">
+                <span className="text-[12.5px] font-medium text-slate-700">Personal</span>
+                <Switch checked={newP2P} onChange={() => setNewP2P((v) => !v)} label="Enable Personal" />
+              </div>
+              <div className="flex items-center justify-between px-3 py-2">
+                <span className="text-[12.5px] font-medium text-slate-700">Merchant</span>
+                <Switch checked={newP2C} onChange={() => setNewP2C((v) => !v)} label="Enable Merchant" />
+              </div>
+              <div className="flex items-center justify-between px-3 py-2">
+                <span className="text-[12.5px] font-medium text-slate-700">Agent</span>
+                <Switch checked={newP2A} onChange={() => setNewP2A((v) => !v)} label="Enable Agent" />
+              </div>
+            </div>
+          </div>
           <Button type="submit" variant="primary" loading={adding} className="w-full">
             Save operator
           </Button>

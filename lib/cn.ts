@@ -2,6 +2,25 @@ export function cn(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(" ");
 }
 
+export function slugify(text: string) {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export function profilePath(target: { id?: number; name?: string; role?: string }) {
+  const base =
+    target.role === "agent"
+      ? "/agents"
+      : target.role === "merchant"
+        ? "/merchants"
+        : "/directory";
+  const slug = target.name ? slugify(target.name) : "";
+  return `${base}/${slug || target.id || ""}`;
+}
+
 export function initials(name: string) {
   return name
     .trim()
@@ -111,4 +130,16 @@ export function roleStyle(role: string) {
 export function describePermission(name: string) {
   const [group, action] = name.split(":");
   return { group: group ?? name, action: action ?? "" };
+}
+
+const MFS_TYPE_LABELS: Record<string, string> = {
+  p2p: "Personal",
+  p2c: "Merchant",
+  p2a: "Agent",
+};
+
+/** Maps MFS channel type code (p2p/p2c/p2a) to full label (Personal/Merchant/Agent). */
+export function mfsTypeLabel(type?: string | null): string {
+  if (!type) return "Personal";
+  return MFS_TYPE_LABELS[type.toLowerCase()] ?? type;
 }

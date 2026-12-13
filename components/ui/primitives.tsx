@@ -29,7 +29,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-xl border border-line bg-surface shadow-card",
+        "min-w-0 rounded-xl border border-line bg-surface shadow-card",
         className
       )}
     >
@@ -52,7 +52,7 @@ export function CardHeader({
   return (
     <div
       className={cn(
-        "flex items-start justify-between gap-3 border-b border-line-soft px-3.5 py-2.5",
+        "flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-line-soft px-3.5 py-2.5",
         className
       )}
     >
@@ -129,17 +129,26 @@ export function Field({
   label,
   hint,
   error,
+  required,
   children,
 }: {
   label: string;
   hint?: string;
   error?: string;
+  required?: boolean;
   children: ReactNode;
 }) {
   return (
     <label className="block">
       <span className="mb-1.5 flex items-baseline justify-between">
-        <span className="text-[12.5px] font-medium text-slate-700">{label}</span>
+        <span className="text-[12.5px] font-medium text-slate-700">
+          {label}
+          {required && (
+            <span className="ml-0.5 text-rose-500" aria-hidden="true">
+              *
+            </span>
+          )}
+        </span>
         {hint && <span className="text-[11.5px] text-slate-400">{hint}</span>}
       </span>
       {children}
@@ -362,7 +371,7 @@ export function Select({
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           className={cn(
-            "absolute z-50 min-w-[230px] w-full overflow-hidden rounded-xl border border-line bg-white shadow-pop",
+            "absolute z-50 min-w-[180px] max-w-[calc(100vw-2rem)] w-full overflow-hidden rounded-xl border border-line bg-white shadow-pop",
             dropUp ? "bottom-full mb-1.5" : "top-full mt-1.5",
             alignRight ? "right-0" : "left-0"
           )}
@@ -490,11 +499,13 @@ export function Badge({
 
 export function Avatar({
   name,
+  src,
   className,
   color = "bg-brand-600",
   size = "md",
 }: {
   name: string;
+  src?: string | null;
   className?: string;
   color?: string;
   size?: "xs" | "sm" | "md" | "lg";
@@ -505,6 +516,20 @@ export function Avatar({
     md: "h-9.5 w-9.5 text-[13px]",
     lg: "h-12 w-12 text-[15px]",
   };
+  if (src) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={src}
+        alt={name}
+        className={cn(
+          "inline-block shrink-0 rounded-full border border-line object-cover",
+          sizes[size],
+          className
+        )}
+      />
+    );
+  }
   return (
     <span
       className={cn(
@@ -614,7 +639,7 @@ export function PageHeader({
 }) {
   return (
     <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-      <div>
+      <div className="min-w-0">
         {back && (
           <button
             type="button"
@@ -625,13 +650,13 @@ export function PageHeader({
             {back.label}
           </button>
         )}
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           {icon && (
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-200/70">
               {icon}
             </span>
           )}
-          <div>
+          <div className="min-w-0">
             <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900">
               {title}
             </h1>

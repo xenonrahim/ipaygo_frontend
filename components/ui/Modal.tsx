@@ -49,7 +49,7 @@ export function Modal({
           maxWidth
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-3.5 sm:px-6 sm:py-4">
           <div className="min-w-0">
             <h2 className="text-[16px] font-semibold tracking-[-0.01em] text-slate-900">
               {title}
@@ -68,12 +68,12 @@ export function Modal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto bg-canvas/50 px-6 py-5">
+        <div className="flex-1 overflow-y-auto bg-canvas/50 px-4 py-4 sm:px-6 sm:py-5">
           {children}
         </div>
 
         {footer && (
-          <div className="border-t border-line bg-white px-6 py-3.5">{footer}</div>
+          <div className="border-t border-line bg-white px-4 py-3 sm:px-6 sm:py-3.5">{footer}</div>
         )}
       </div>
     </div>

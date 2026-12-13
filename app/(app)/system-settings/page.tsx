@@ -1,127 +1,665 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useAppDispatch } from "@/store/hooks";
 import { pushToast } from "@/store/uiSlice";
+import {
+  useBlockIPMutation,
+  useGetBlockedIPsQuery,
+  useGetEnvironmentQuery,
+  useGetPaymentIPsQuery,
+  useGetRateLimitsQuery,
+  useGetSMTPSettingsQuery,
+  useSaveEnvironmentMutation,
+  useSaveRateLimitsMutation,
+  useSaveSMTPSettingsMutation,
+  useTestSMTPSettingsMutation,
+  useUnblockIPMutation,
+  type RateLimitConfig,
+  type SMTPConfig,
+} from "@/store/apiSlice";
 import { Icon } from "@/components/ui/Icons";
 import {
+  Badge,
   Button,
   Card,
   CardHeader,
   Field,
   Input,
   PageHeader,
+  Select,
   Switch,
 } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 
+type ThrottleAction = RateLimitConfig["action"];
+
+const DEFAULT_SMTP: SMTPConfig = {
+  enabled: false,
+  host: "",
+  port: 587,
+  username: "",
+  password: "",
+  from_name: "New Gateway",
+  from_email: "",
+  encryption: "tls",
+};
+
+const DEFAULT_RL: RateLimitConfig = {
+  enabled: true,
+  globalRpm: "120",
+  windowSec: "60",
+  burstLimit: "20",
+  authLimit: "10",
+  paymentLimit: "60",
+  readLimit: "180",
+  action: "http_429",
+  cooldownSec: "300",
+  sendHeaders: true,
+};
+
 export default function SystemSettingsPage() {
   const dispatch = useAppDispatch();
-  const [key, setKey] = useState("");
-  const [maintenance, setMaintenance] = useState(false);
-  const [testMode, setTestMode] = useState(true);
 
-  const validate = () => {
-    dispatch(
-      pushToast({
-        tone: key.trim() ? "info" : "warning",
-        title: key.trim() ? "Validation requested" : "Enter a license key",
-        body: key.trim() ? "Checking your license key…" : undefined,
-      })
-    );
+  const { data: envData } = useGetEnvironmentQuery();
+  const [saveEnvironment] = useSaveEnvironmentMutation();
+  const { data: rlData } = useGetRateLimitsQuery();
+  const [saveRateLimitsMut, { isLoading: savingRl }] = useSaveRateLimitsMutation();
+  const { data: blockedData } = useGetBlockedIPsQuery();
+  const [blockIPMut, { isLoading: blockingIp }] = useBlockIPMutation();
+  const [unblockIPMut] = useUnblockIPMutation();
+  const { data: paymentIPsData } = useGetPaymentIPsQuery();
+  const { data: smtpData } = useGetSMTPSettingsQuery();
+  const [saveSmtpMut, { isLoading: savingSmtp }] = useSaveSMTPSettingsMutation();
+  const [testSmtpMut, { isLoading: testingSmtp }] = useTestSMTPSettingsMutation();
+
+  const [smtpOverride, setSmtpOverride] = useState<SMTPConfig | null>(null);
+  const [showSmtpPassword, setShowSmtpPassword] = useState(false);
+  const [testEmail, setTestEmail] = useState("");
+  const smtp = useMemo(
+    () => smtpOverride ?? smtpData?.smtp ?? DEFAULT_SMTP,
+    [smtpOverride, smtpData]
+  );
+  const updateSmtp = (patch: Partial<SMTPConfig>) => {
+    setSmtpOverride((prev) => ({ ...(prev ?? smtp), ...patch }));
+  };
+
+  const saveSmtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await saveSmtpMut({
+        ...smtp,
+        port: Number(smtp.port) || 587,
+      }).unwrap();
+      setSmtpOverride(null);
+      dispatch(
+        pushToast({
+          tone: "success",
+          title: "SMTP settings saved",
+          body: smtp.enabled
+            ? `${smtp.host}:${smtp.port} (${smtp.encryption.toUpperCase()})`
+            : "SMTP delivery disabled",
+        })
+      );
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error ?? "Failed to save SMTP settings";
+      dispatch(pushToast({ tone: "danger", title: "Save failed", body: msg }));
+    }
+  };
+
+  const sendTestSmtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testEmail.trim()) return;
+    try {
+      await testSmtpMut({ to_email: testEmail.trim() }).unwrap();
+      dispatch(
+        pushToast({
+          tone: "success",
+          title: "Test email sent",
+          body: `Delivered to ${testEmail.trim()}`,
+        })
+      );
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error ?? "SMTP test failed";
+      dispatch(pushToast({ tone: "danger", title: "SMTP test failed", body: msg }));
+    }
+  };
+
+  const [manualIP, setManualIP] = useState("");
+  const [manualReason, setManualReason] = useState("");
+
+  const maintenance = envData?.environment?.maintenance ?? false;
+  const testMode = envData?.environment?.testMode ?? true;
+
+  const toggleEnv = async (patch: { maintenance?: boolean; testMode?: boolean }) => {
+    try {
+      await saveEnvironment({
+        maintenance: patch.maintenance ?? maintenance,
+        testMode: patch.testMode ?? testMode,
+      }).unwrap();
+      dispatch(pushToast({ tone: "success", title: "Environment updated" }));
+    } catch {
+      dispatch(pushToast({ tone: "danger", title: "Failed to update environment" }));
+    }
+  };
+
+  const [rlOverride, setRlOverride] = useState<RateLimitConfig | null>(null);
+  const rl = useMemo(
+    () => rlOverride ?? rlData?.rate_limits ?? DEFAULT_RL,
+    [rlOverride, rlData]
+  );
+
+  const updateRl = (patch: Partial<RateLimitConfig>) => {
+    setRlOverride((prev) => ({ ...(prev ?? rl), ...patch }));
+  };
+
+  const saveRateLimits = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await saveRateLimitsMut(rl).unwrap();
+      setRlOverride(null);
+      dispatch(
+        pushToast({
+          tone: "success",
+          title: "Rate limiting saved",
+          body: rl.enabled
+            ? `${rl.globalRpm} req / ${rl.windowSec}s · ${rl.paymentLimit} payment/min`
+            : "Rate limiting disabled",
+        })
+      );
+    } catch {
+      dispatch(pushToast({ tone: "danger", title: "Failed to save rate limits" }));
+    }
+  };
+
+  const resetRateLimits = async () => {
+    try {
+      await saveRateLimitsMut(DEFAULT_RL).unwrap();
+      setRlOverride(null);
+      dispatch(pushToast({ tone: "info", title: "Rate limits reset to defaults" }));
+    } catch {
+      dispatch(pushToast({ tone: "danger", title: "Reset failed" }));
+    }
+  };
+
+  const blockedIPs = blockedData?.blocked_ips ?? [];
+  const paymentIPs = paymentIPsData?.payment_ips ?? [];
+  const blockedSet = useMemo(() => new Set(blockedIPs.map((b) => b.ip)), [blockedIPs]);
+
+  const handleBlockIP = async (ip: string, reason?: string) => {
+    const clean = ip.trim();
+    if (!clean) return;
+    try {
+      await blockIPMut({ ip: clean, reason: reason?.trim() || undefined }).unwrap();
+      setManualIP("");
+      setManualReason("");
+      dispatch(pushToast({ tone: "success", title: "IP blocked", body: clean }));
+    } catch {
+      dispatch(pushToast({ tone: "danger", title: "Failed to block IP" }));
+    }
+  };
+
+  const handleUnblockIP = async (id: number, ip: string) => {
+    try {
+      await unblockIPMut(id).unwrap();
+      dispatch(pushToast({ tone: "success", title: "IP unblocked", body: ip }));
+    } catch {
+      dispatch(pushToast({ tone: "danger", title: "Failed to unblock IP" }));
+    }
   };
 
   return (
     <>
       <PageHeader
         title="System Settings"
-        description="License, environment and platform-wide switches."
+        description="Environment switches, API rate limiting, IP blocking, and payment API client IPs."
         icon={<Icon.Settings width={20} height={20} />}
       />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
-        {/* License */}
-        <Card className="lg:col-span-3">
-          <CardHeader
-            title="License"
-            subtitle="Activate the platform to unlock all features"
-            action={
-              <Button variant="primary" icon={<Icon.Key width={15} height={15} />} onClick={validate}>
-                Validate License
-              </Button>
-            }
-          />
-          <div className="p-5">
-            <div className="rounded-xl border border-line bg-sunken/40 p-4">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-500">
-                  <Icon.Shield width={18} height={18} />
-                </span>
-                <div>
-                  <p className="text-[11.5px] font-medium uppercase tracking-wide text-slate-400">Status</p>
-                  <p className="text-[15px] font-semibold text-amber-600">Unknown</p>
-                </div>
+      <Card>
+        <CardHeader title="Environment" subtitle="Global runtime & sandbox mode switches" />
+        <div className="grid grid-cols-1 divide-y divide-line-soft lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+          {[
+            {
+              label: "Maintenance mode",
+              help: "Take the checkout offline",
+              on: maintenance,
+              toggle: () => toggleEnv({ maintenance: !maintenance }),
+            },
+            {
+              label: "Sandbox / test mode",
+              help: "Use registered MFS numbers & auto-verify test payments",
+              on: testMode,
+              toggle: () => toggleEnv({ testMode: !testMode }),
+            },
+          ].map((row) => (
+            <div key={row.label} className="flex items-center justify-between gap-4 px-5 py-4">
+              <div>
+                <p className="text-[13.5px] font-medium text-slate-900">{row.label}</p>
+                <p className="text-[12px] text-slate-500">{row.help}</p>
               </div>
+              <Switch checked={row.on} onChange={row.toggle} label={row.label} />
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* Rate Limiting & Throttling */}
+      <Card className="mt-6">
+        <CardHeader
+          title="API Rate Limiting &amp; Throttling"
+          subtitle="Protect gateway endpoints, login routes, and merchant payment APIs from abuse"
+          action={
+            <Badge
+              className={
+                rl.enabled
+                  ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                  : "bg-slate-100 text-slate-600 ring-slate-500/15"
+              }
+              dot={rl.enabled ? "bg-emerald-500" : "bg-slate-400"}
+            >
+              {rl.enabled ? "Enforced" : "Disabled"}
+            </Badge>
+          }
+        />
+
+        <form onSubmit={saveRateLimits} className="space-y-5 p-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-sunken/40 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-slate-900">
+                  Enable API rate limiting
+                </p>
+                <p className="text-[12px] text-slate-500">
+                  Enforce per-IP and per-merchant request quotas
+                </p>
+              </div>
+              <Switch
+                checked={rl.enabled}
+                onChange={() => updateRl({ enabled: !rl.enabled })}
+                label="Enable API rate limiting"
+              />
             </div>
 
-            <div className="mt-6 flex flex-col items-center justify-center py-8 text-center">
-              <span className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-50 text-amber-400">
-                <Icon.Key width={30} height={30} />
-              </span>
-              <p className="text-[17px] font-semibold text-slate-900">No license found</p>
-              <p className="mt-1.5 max-w-sm text-[13px] leading-5 text-slate-500">
-                Validate your license to activate this software and access all features.
-              </p>
-              <div className="mt-5 w-full max-w-sm space-y-2.5 text-left">
-                <Field label="License key">
-                  <Input value={key} onChange={(e) => setKey(e.target.value)} placeholder="XXXX-XXXX-XXXX-XXXX" className="font-mono" />
-                </Field>
-                <ul className="space-y-1.5 pt-1 text-[12.5px] text-slate-500">
-                  <li className="flex items-center gap-2"><Icon.Check width={14} height={14} className="text-emerald-500" /> Enter your license key above</li>
-                  <li className="flex items-center gap-2"><Icon.Check width={14} height={14} className="text-emerald-500" /> Contact support if you need assistance</li>
-                </ul>
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-sunken/40 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-slate-900">
+                  Send X-RateLimit-* headers
+                </p>
+                <p className="text-[12px] text-slate-500">
+                  Expose remaining quota &amp; reset window in API responses
+                </p>
               </div>
+              <Switch
+                checked={rl.sendHeaders}
+                onChange={() => updateRl({ sendHeaders: !rl.sendHeaders })}
+                label="Send X-RateLimit headers"
+              />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Field label="Global requests / window">
+              <Input
+                type="number"
+                min="1"
+                value={rl.globalRpm}
+                onChange={(e) => updateRl({ globalRpm: e.target.value })}
+                disabled={!rl.enabled}
+                className="font-mono"
+              />
+            </Field>
+            <Field label="Window duration (seconds)">
+              <Input
+                type="number"
+                min="1"
+                value={rl.windowSec}
+                onChange={(e) => updateRl({ windowSec: e.target.value })}
+                disabled={!rl.enabled}
+                className="font-mono"
+              />
+            </Field>
+            <Field label="Burst allowance">
+              <Input
+                type="number"
+                min="0"
+                value={rl.burstLimit}
+                onChange={(e) => updateRl({ burstLimit: e.target.value })}
+                disabled={!rl.enabled}
+                className="font-mono"
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 border-t border-line-soft pt-4 sm:grid-cols-3">
+            <Field label="Auth / Login limit" hint="per window">
+              <Input
+                type="number"
+                min="1"
+                value={rl.authLimit}
+                onChange={(e) => updateRl({ authLimit: e.target.value })}
+                disabled={!rl.enabled}
+                className="font-mono"
+              />
+            </Field>
+            <Field label="Merchant payment create" hint="per window">
+              <Input
+                type="number"
+                min="1"
+                value={rl.paymentLimit}
+                onChange={(e) => updateRl({ paymentLimit: e.target.value })}
+                disabled={!rl.enabled}
+                className="font-mono"
+              />
+            </Field>
+            <Field label="Balance &amp; ledger read" hint="per window">
+              <Input
+                type="number"
+                min="1"
+                value={rl.readLimit}
+                onChange={(e) => updateRl({ readLimit: e.target.value })}
+                disabled={!rl.enabled}
+                className="font-mono"
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 border-t border-line-soft pt-4 sm:grid-cols-2">
+            <Field label="Exceed action">
+              <Select
+                value={rl.action}
+                onChange={(e) => updateRl({ action: e.target.value as ThrottleAction })}
+                disabled={!rl.enabled}
+              >
+                <option value="http_429">Reject with HTTP 429 Too Many Requests</option>
+                <option value="soft_delay">Soft throttle (queue &amp; delay)</option>
+                <option value="temp_ban">Temporary IP cooldown</option>
+              </Select>
+            </Field>
+            <Field label="Cooldown duration (seconds)">
+              <Input
+                type="number"
+                min="10"
+                value={rl.cooldownSec}
+                onChange={(e) => updateRl({ cooldownSec: e.target.value })}
+                disabled={!rl.enabled}
+                className="font-mono"
+              />
+            </Field>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-soft pt-4">
+            <Button type="button" variant="ghost" onClick={resetRateLimits}>
+              Reset defaults
+            </Button>
+            <Button type="submit" variant="primary" loading={savingRl} icon={<Icon.Check width={14} height={14} />}>
+              Save rate limits
+            </Button>
+          </div>
+        </form>
+      </Card>
+
+      {/* Blocked IPs & Payment API Client IPs */}
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title="Blocked IPs"
+            subtitle="IPs automatically blocked on rate-limit errors or blocked manually"
+            action={
+              <Badge className="bg-rose-50 text-rose-700 ring-rose-600/15">
+                {blockedIPs.length} blocked
+              </Badge>
+            }
+          />
+          <div className="space-y-4 p-5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleBlockIP(manualIP, manualReason);
+              }}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <Input
+                value={manualIP}
+                onChange={(e) => setManualIP(e.target.value)}
+                placeholder="IP address (e.g. 103.10.20.30)"
+                className="h-9 min-w-[160px] flex-1 font-mono text-[12.5px]"
+              />
+              <Input
+                value={manualReason}
+                onChange={(e) => setManualReason(e.target.value)}
+                placeholder="Reason (optional)"
+                className="h-9 min-w-[140px] flex-1 text-[12.5px]"
+              />
+              <Button type="submit" size="sm" variant="primary" loading={blockingIp}>
+                Block IP
+              </Button>
+            </form>
+
+            {blockedIPs.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-line py-6 text-center text-[12.5px] text-slate-400">
+                No blocked IPs yet. Exceeding rate limits will automatically block the caller IP here.
+              </p>
+            ) : (
+              <div className="divide-y divide-line-soft rounded-xl border border-line">
+                {blockedIPs.map((b) => (
+                  <div key={b.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[12.5px] font-semibold text-slate-900">
+                          {b.ip}
+                        </span>
+                        <Badge className="bg-slate-100 text-slate-600 ring-slate-500/15">
+                          {b.hits} hits
+                        </Badge>
+                      </div>
+                      <p className="truncate text-[11.5px] text-slate-500">
+                        {b.reason} · {b.endpoint}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void handleUnblockIP(b.id, b.ip)}
+                      className="text-emerald-700 hover:bg-emerald-50"
+                    >
+                      Unblock
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </Card>
 
-        {/* Platform switches */}
-        <div className="space-y-6 lg:col-span-2">
-          <Card>
-            <CardHeader title="Environment" />
-            <div className="divide-y divide-line-soft">
-              {[
-                { label: "Maintenance mode", help: "Take the checkout offline", on: maintenance, set: setMaintenance },
-                { label: "Sandbox / test mode", help: "Route all payments to sandbox", on: testMode, set: setTestMode },
-              ].map((row) => (
-                <div key={row.label} className="flex items-center justify-between gap-4 px-5 py-4">
-                  <div>
-                    <p className="text-[13.5px] font-medium text-slate-900">{row.label}</p>
-                    <p className="text-[12px] text-slate-500">{row.help}</p>
-                  </div>
-                  <Switch checked={row.on} onChange={() => row.set((v) => !v)} label={row.label} />
-                </div>
-              ))}
-            </div>
-          </Card>
+        <Card>
+          <CardHeader
+            title="Payment API Client IPs"
+            subtitle="Captured IP addresses from Create Payment API calls"
+            action={
+              <Badge className="bg-slate-100 text-slate-700 ring-slate-500/15">
+                {paymentIPs.length} recent
+              </Badge>
+            }
+          />
+          <div className="p-5">
+            {paymentIPs.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-line py-6 text-center text-[12.5px] text-slate-400">
+                No payment API calls recorded yet.
+              </p>
+            ) : (
+              <div className="max-h-[340px] divide-y divide-line-soft overflow-y-auto rounded-xl border border-line">
+                {paymentIPs.map((p) => {
+                  const isBlocked = blockedSet.has(p.client_ip);
+                  return (
+                    <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[12.5px] font-semibold text-slate-900">
+                            {p.client_ip}
+                          </span>
+                          <span className="text-[11px] font-medium uppercase text-slate-500">
+                            {p.method}
+                          </span>
+                          <span className="font-mono text-[11.5px] text-slate-700">
+                            ৳{p.amount}
+                          </span>
+                        </div>
+                        <p className="truncate text-[11.5px] text-slate-500">
+                          {p.merchant_name || "Demo"} · {p.reference || "—"}
+                        </p>
+                      </div>
+                      {isBlocked ? (
+                        <Badge className="bg-rose-50 text-rose-700 ring-rose-600/15">
+                          Blocked
+                        </Badge>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void handleBlockIP(p.client_ip, "Blocked from Payment API logs")}
+                          className="text-rose-600 hover:bg-rose-50"
+                        >
+                          Block
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </Card>
 
-          <Card>
-            <CardHeader title="Platform" />
-            <dl className="divide-y divide-line-soft text-[13px]">
-              {[
-                ["Version", "v5.11.0"],
-                ["Backend", "Go · Gin"],
-                ["Database", "PostgreSQL"],
-                ["Frontend", "Next.js 16"],
-              ].map(([k, v]) => (
-                <div key={k} className="flex items-center justify-between px-5 py-3">
-                  <dt className="text-slate-500">{k}</dt>
-                  <dd className={cn("font-medium text-slate-900", k !== "Version" && "font-mono text-[12px]")}>{v}</dd>
+        {/* SMTP Email Configuration */}
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="SMTP Email Configuration"
+            subtitle="Used for Forgot Password reset codes and Account Creation welcome emails"
+            action={
+              <div className="flex items-center gap-2.5">
+                <Badge
+                  className={
+                    smtp.enabled
+                      ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                      : "bg-slate-100 text-slate-600 ring-slate-600/15"
+                  }
+                >
+                  {smtp.enabled ? "Enabled" : "Disabled"}
+                </Badge>
+                <Switch
+                  checked={smtp.enabled}
+                  onChange={() => updateSmtp({ enabled: !smtp.enabled })}
+                  label="Enable SMTP email delivery"
+                />
+              </div>
+            }
+          />
+          <form onSubmit={saveSmtp} className="space-y-4 p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Field label="SMTP Host" required={smtp.enabled}>
+                <Input
+                  value={smtp.host}
+                  onChange={(e) => updateSmtp({ host: e.target.value })}
+                  placeholder="smtp.gmail.com"
+                  className="font-mono"
+                />
+              </Field>
+              <Field label="Port" required={smtp.enabled}>
+                <Input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={smtp.port}
+                  onChange={(e) => updateSmtp({ port: Number(e.target.value) || 587 })}
+                  placeholder="587"
+                  className="font-mono"
+                />
+              </Field>
+              <Field label="Encryption">
+                <Select
+                  value={smtp.encryption}
+                  onChange={(e) =>
+                    updateSmtp({ encryption: e.target.value as SMTPConfig["encryption"] })
+                  }
+                >
+                  <option value="tls">TLS / STARTTLS (587)</option>
+                  <option value="ssl">SSL / Implicit TLS (465)</option>
+                  <option value="none">None (25)</option>
+                </Select>
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="SMTP Username">
+                <Input
+                  value={smtp.username}
+                  onChange={(e) => updateSmtp({ username: e.target.value })}
+                  placeholder="apikey or user@domain.com"
+                  className="font-mono"
+                />
+              </Field>
+              <Field label="SMTP Password">
+                <div className="relative">
+                  <Input
+                    type={showSmtpPassword ? "text" : "password"}
+                    value={smtp.password ?? ""}
+                    onChange={(e) => updateSmtp({ password: e.target.value })}
+                    placeholder="App password / SMTP secret"
+                    className="pr-14 font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSmtpPassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 hover:bg-sunken hover:text-slate-800"
+                  >
+                    {showSmtpPassword ? "Hide" : "Show"}
+                  </button>
                 </div>
-              ))}
-            </dl>
-          </Card>
-        </div>
+              </Field>
+              <Field label="From Name">
+                <Input
+                  value={smtp.from_name}
+                  onChange={(e) => updateSmtp({ from_name: e.target.value })}
+                  placeholder="New Gateway"
+                />
+              </Field>
+              <Field label="From Email" required={smtp.enabled}>
+                <Input
+                  type="email"
+                  value={smtp.from_email}
+                  onChange={(e) => updateSmtp({ from_email: e.target.value })}
+                  placeholder="noreply@yourdomain.com"
+                />
+              </Field>
+            </div>
+
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" loading={savingSmtp}>
+                Save SMTP settings
+              </Button>
+            </div>
+          </form>
+
+          <form
+            onSubmit={sendTestSmtp}
+            className="flex flex-wrap items-end gap-2 border-t border-line-soft bg-sunken/30 px-4 py-3"
+          >
+            <div className="min-w-[220px] flex-1">
+              <Field label="Test SMTP delivery" hint="save settings first">
+                <Input
+                  type="email"
+                  value={testEmail}
+                  onChange={(e) => setTestEmail(e.target.value)}
+                  placeholder="recipient@example.com"
+                />
+              </Field>
+            </div>
+            <Button type="submit" variant="secondary" loading={testingSmtp}>
+              Send test email
+            </Button>
+          </form>
+        </Card>
       </div>
     </>
   );

@@ -14,6 +14,7 @@ import {
   useUpdateUserStatusMutation,
 } from "@/store/apiSlice";
 import { EditAccountDrawer } from "../directory/EditAccountDrawer";
+import { DeleteAccountModal } from "../directory/DeleteAccountModal";
 import { UserRatesModal } from "@/components/ui/UserRatesModal";
 import { Drawer } from "@/components/ui/Drawer";
 import { Icon } from "@/components/ui/Icons";
@@ -32,14 +33,14 @@ import {
   Skeleton,
   StatCard,
 } from "@/components/ui/primitives";
-import { cn, formatDate, roleStyle } from "@/lib/cn";
+import { cn, formatDate, profilePath, roleStyle } from "@/lib/cn";
 
 const BUSINESS_ROLES = new Set(["merchant", "partner", "agent"]);
 
 export default function UsersPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const { user, has, canReadUsers, canCreateUsers, canUpdateUsers, canManageRoles } = usePermissions();
+  const { user, has, canReadUsers, canCreateUsers, canUpdateUsers, canDeleteUsers, canManageRoles } = usePermissions();
   const canManageBalance = has("balance:manage");
   const isAdmin = user?.role === "admin";
 
@@ -49,6 +50,7 @@ export default function UsersPage() {
   const [createUserOpen, setCreateUserOpen] = useState(false);
   const [createRoleOpen, setCreateRoleOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<User | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
   const [ratesTarget, setRatesTarget] = useState<User | null>(null);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [impId, setImpId] = useState<number | null>(null);
@@ -193,7 +195,7 @@ export default function UsersPage() {
 
   const rowMenu = (u: User): (MenuItem | "divider")[] => {
     const items: (MenuItem | "divider")[] = [
-      { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${u.id}`) },
+      { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(profilePath(u)) },
       { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(u) },
     ];
     if (canUpdateUsers) {
@@ -209,6 +211,15 @@ export default function UsersPage() {
         tone: u.is_active ? "danger" : "default",
         onClick: () => toggleStatus(u),
         disabled: pendingId === u.id,
+      });
+    }
+    if (canDeleteUsers && u.id !== user.id) {
+      if (!canUpdateUsers) items.push("divider");
+      items.push({
+        label: "Delete permanently",
+        icon: <Icon.X width={15} height={15} />,
+        tone: "danger",
+        onClick: () => setDeleteTarget(u),
       });
     }
     return items;
@@ -286,13 +297,13 @@ export default function UsersPage() {
             ))}
           </div>
 
-          <div className="flex flex-1 flex-wrap items-center gap-2 lg:justify-end">
-            <Select value={status} onChange={(e) => setStatus(e.target.value as "all" | "active" | "disabled")} className="w-[140px]">
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-1 sm:flex-wrap sm:items-center lg:justify-end">
+            <Select value={status} onChange={(e) => setStatus(e.target.value as "all" | "active" | "disabled")} className="w-full sm:w-[140px]">
               <option value="all">All status</option>
               <option value="active">Active</option>
               <option value="disabled">Blocked</option>
             </Select>
-            <div className="relative flex-1 lg:w-[220px] lg:flex-none">
+            <div className="relative w-full sm:flex-1 lg:w-[220px] lg:flex-none">
               <Icon.Search width={16} height={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 value={query}
@@ -324,7 +335,7 @@ export default function UsersPage() {
             }
           />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="h-scroll overflow-x-auto">
             <table className="w-full min-w-[720px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
@@ -341,7 +352,7 @@ export default function UsersPage() {
                   return (
                     <tr key={u.id} className="transition-colors hover:bg-slate-50/70">
                       <td className="px-5 py-3">
-                        <button onClick={() => router.push(`/directory/${u.id}`)} className="flex cursor-pointer items-center gap-3 text-left">
+                        <button onClick={() => router.push(profilePath(u))} className="flex cursor-pointer items-center gap-3 text-left">
                           <Avatar name={u.name} size="sm" color={s.avatar} />
                           <div className="min-w-0">
                             <p className="truncate text-[13.5px] font-medium text-slate-900 hover:text-brand-700">
@@ -398,16 +409,16 @@ export default function UsersPage() {
         subtitle="Add an internal software operator such as an Accountant, Manager, or Admin."
       >
         <form onSubmit={handleCreateUser} className="space-y-4">
-          <Field label="Full name">
+          <Field label="Full name" required>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Karim Accountant" />
           </Field>
-          <Field label="Email">
+          <Field label="Email" required>
             <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="karim@gateway.local" />
           </Field>
-          <Field label="Temporary password" hint="min 6 chars">
+          <Field label="Temporary password" hint="min 6 chars" required>
             <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
-          <Field label="Operator role">
+          <Field label="Operator role" required>
             <Select value={staffRole} onChange={(e) => setStaffRole(e.target.value)}>
               {staffRoles.map((r) => (
                 <option key={r.name} value={r.name}>
@@ -431,7 +442,7 @@ export default function UsersPage() {
         subtitle="Create a custom software operator role. Configure its exact permissions in Roles & Access."
       >
         <form onSubmit={handleCreateRole} className="space-y-4">
-          <Field label="Role name" hint="lowercase, e.g. manager">
+          <Field label="Role name" hint="lowercase, e.g. manager" required>
             <Input value={roleName} onChange={(e) => setRoleName(e.target.value)} placeholder="manager" />
           </Field>
           <Field label="Description" hint="optional">
@@ -448,6 +459,9 @@ export default function UsersPage() {
         <EditAccountDrawer open={editTarget !== null} onClose={() => setEditTarget(null)} account={editTarget} currentUser={user} />
       )}
       <UserRatesModal target={ratesTarget} onClose={() => setRatesTarget(null)} canEdit={canManageBalance || canUpdateUsers} />
+      {canDeleteUsers && (
+        <DeleteAccountModal target={deleteTarget} onClose={() => setDeleteTarget(null)} />
+      )}
     </>
   );
 }

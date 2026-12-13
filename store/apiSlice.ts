@@ -25,8 +25,73 @@ export interface LoginResponse {
   permissions: string[];
 }
 
+export interface SMTPConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username: string;
+  password?: string;
+  has_password?: boolean;
+  from_name: string;
+  from_email: string;
+  encryption: "tls" | "ssl" | "none";
+}
+
+export interface BrandSettings {
+  brand_name: string;
+  tagline: string;
+  logo_url: string;
+  default_currency: string;
+  accent_color: string;
+  support_email: string;
+  support_phone: string;
+  website_url: string;
+  address: string;
+  footer_text: string;
+}
+
+export interface BlockedIP {
+  id: number;
+  ip: string;
+  user_id?: number;
+  user_name?: string;
+  user_email?: string;
+  user_role?: string;
+  reason: string;
+  endpoint: string;
+  hits: number;
+  blocked_at: string;
+  expires_at?: string;
+}
+
+export interface PaymentIPRow {
+  id: number;
+  client_ip: string;
+  merchant_name: string;
+  method: string;
+  amount: number;
+  status: string;
+  reference: string;
+  created_at: string;
+}
+
+export type NoticeTone = "info" | "warning" | "success" | "danger";
+export type NoticeAudience = "all" | "merchant" | "partner" | "agent";
+
+export interface Notice {
+  id: number;
+  title: string;
+  message: string;
+  tone: NoticeTone;
+  audience: NoticeAudience;
+  is_active: boolean;
+  created_by: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export type TxnKind = "deposit" | "withdrawal" | "adjustment" | "transfer" | "reversal";
-export type TxnStatus = "draft" | "pending" | "completed" | "failed" | "cancelled" | "reversed";
+export type TxnStatus = "draft" | "pending" | "processing" | "completed" | "failed" | "cancelled" | "reversed";
 export type MFSProvider = "bkash" | "nagad" | "rocket";
 export type MFSType = "p2p" | "p2c" | "p2a";
 
@@ -35,8 +100,25 @@ export interface MFSProviderSetting {
   name: string;
   logo_url: string;
   is_active: boolean;
+  p2p_enabled: boolean;
+  p2c_enabled: boolean;
+  p2a_enabled: boolean;
+  min_amount: number;
+  max_amount: number;
+  daily_limit: number;
+  p2p_min_amount: number;
+  p2p_max_amount: number;
+  p2p_daily_limit: number;
+  p2c_min_amount: number;
+  p2c_max_amount: number;
+  p2c_daily_limit: number;
+  p2a_min_amount: number;
+  p2a_max_amount: number;
+  p2a_daily_limit: number;
   updated_at: string;
 }
+
+export type MFSApprovalStatus = "pending" | "approved" | "rejected";
 
 export interface MFSAccount {
   id: number;
@@ -45,12 +127,108 @@ export interface MFSAccount {
   account_type: MFSType;
   number: string;
   label: string;
+  status?: MFSApprovalStatus;
   is_active: boolean;
+  min_amount: number;
+  max_amount: number;
+  daily_limit: number;
   created_at: string;
   owner_name?: string;
   owner_role?: UserRole;
   owner_balance?: number;
   owner_partner_name?: string | null;
+}
+
+export interface RateLimitConfig {
+  enabled: boolean;
+  globalRpm: string;
+  windowSec: string;
+  burstLimit: string;
+  authLimit: string;
+  paymentLimit: string;
+  readLimit: string;
+  action: "http_429" | "soft_delay" | "temp_ban";
+  cooldownSec: string;
+  sendHeaders: boolean;
+}
+
+export interface AggregatorConfig {
+  id: number;
+  name: string;
+  code: string;
+  base_url: string;
+  api_key: string;
+  api_secret: string;
+  webhook_secret: string;
+  channels: MFSProvider[];
+  priority: "primary" | "backup" | "standby";
+  active: boolean;
+  updated_at: string;
+}
+
+export interface GatewayRoutingConfig {
+  autoForward: boolean;
+  routingMode: "primary_failover" | "channel_based" | "round_robin";
+}
+
+export interface EnvironmentConfig {
+  maintenance: boolean;
+  testMode: boolean;
+}
+
+export interface PaymentSession {
+  id: number;
+  token: string;
+  merchant_id: number;
+  merchant_name: string;
+  transaction_id: number;
+  reference: string;
+  amount: number;
+  method: string;
+  mfs_type: string;
+  mfs_number: string;
+  note: string;
+  redirect_url: string;
+  trx_id: string;
+  status: string;
+  test_mode: boolean;
+  created_at: string;
+}
+
+export interface DeveloperConfigPayload {
+  mode: "live" | "sandbox";
+  keys: {
+    id: string;
+    label: string;
+    keyType: "publishable" | "secret" | "authorized";
+    mode: "live" | "sandbox";
+    value: string;
+    created: string;
+  }[];
+  webhooks: {
+    id: string;
+    url: string;
+    secret: string;
+    events: string[];
+    active: boolean;
+    created: string;
+  }[];
+  ipWhitelist: string[];
+  logs: {
+    id: string;
+    webhookId?: string;
+    event: string;
+    url: string;
+    status: number;
+    delivered?: boolean;
+    latencyMs: number;
+    requestHeaders?: Record<string, string>;
+    requestBody?: string;
+    responseHeaders?: Record<string, string>;
+    responseBody?: string;
+    error?: string;
+    at: string;
+  }[];
 }
 
 export interface MFSLookupResult {
@@ -152,6 +330,7 @@ export interface BalanceTransaction {
   mfs_number?: string;
   mfs_provider?: string;
   mfs_type?: string;
+  trx_id?: string;
   charge_amount?: number;
   commission_amount?: number;
   admin_profit?: number;
@@ -233,6 +412,15 @@ export interface CreateUserInput {
   password: string;
   role: UserRole;
   partner_id?: number | null;
+  kyc_business?: string;
+  kyc_phone?: string;
+  kyc_nid?: string;
+  kyc_status?: "verified" | "pending";
+  redirect_url?: string;
+  credit_limit?: number;
+  is_active?: boolean;
+  deposit_charge_pct?: number;
+  withdraw_charge_pct?: number;
 }
 
 /** Builds the ledger query string, leaving out anything unset. */
@@ -284,7 +472,7 @@ const baseQueryWithAuth: BaseQueryFn<
 export const apiSlice = createApi({
   reducerPath: "api",
   baseQuery: baseQueryWithAuth,
-  tagTypes: ["Users", "Roles", "Me", "Ledger", "MFS", "MFSProviders", "Charges"],
+  tagTypes: ["Users", "Roles", "Me", "Ledger", "MFS", "MFSProviders", "Charges", "Settings", "Gateway", "Developer", "BrandSettings", "Notices", "UserNotifications", "SMTP"],
   endpoints: (builder) => ({
     login: builder.mutation<LoginResponse, { email: string; password: string }>({
       query: (body) => ({
@@ -293,9 +481,120 @@ export const apiSlice = createApi({
         body,
       }),
     }),
+    register: builder.mutation<
+      LoginResponse,
+      {
+        name: string;
+        email: string;
+        password: string;
+        role: "merchant" | "partner" | "agent";
+        partner_id?: number | null;
+        kyc_phone: string;
+        kyc_nid: string;
+        kyc_business?: string;
+        kyc_photo?: string;
+        kyc_document?: string;
+      }
+    >({
+      query: (body) => ({
+        url: "/api/auth/register",
+        method: "POST",
+        body,
+      }),
+    }),
+    getPublicPartners: builder.query<{ partners: { id: number; name: string }[] }, void>({
+      query: () => "/api/auth/partners",
+    }),
+    submitKYC: builder.mutation<
+      { user: User },
+      { kyc_phone: string; kyc_nid: string; kyc_business?: string; kyc_photo?: string; kyc_document?: string }
+    >({
+      query: (body) => ({
+        url: "/api/auth/kyc",
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Me", "Users"],
+    }),
+    updateProfile: builder.mutation<
+      { user: User },
+      { name?: string; avatar_url?: string; redirect_url?: string }
+    >({
+      query: (body) => ({
+        url: "/api/auth/profile",
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Me", "Users"],
+    }),
+    changePassword: builder.mutation<
+      { ok: boolean },
+      { current_password: string; new_password: string }
+    >({
+      query: (body) => ({
+        url: "/api/auth/change-password",
+        method: "POST",
+        body,
+      }),
+    }),
+    forgotPassword: builder.mutation<
+      { ok: boolean; message: string; reset_code?: string },
+      { email: string }
+    >({
+      query: (body) => ({
+        url: "/api/auth/forgot-password",
+        method: "POST",
+        body,
+      }),
+    }),
+    resetPassword: builder.mutation<
+      { ok: boolean },
+      { email: string; code: string; new_password: string }
+    >({
+      query: (body) => ({
+        url: "/api/auth/reset-password",
+        method: "POST",
+        body,
+      }),
+    }),
+    reviewKYC: builder.mutation<
+      { user: User },
+      {
+        id: number;
+        status: "verified" | "rejected" | "pending";
+        note?: string;
+        partner_id?: number | null;
+        kyc_phone?: string;
+        kyc_nid?: string;
+        kyc_business?: string;
+        kyc_photo?: string;
+        kyc_document?: string;
+      }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/users/${id}/kyc`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Users", "Me"],
+    }),
     getMe: builder.query<{ user: User; permissions: string[] }, void>({
       query: () => "/api/auth/me",
       providesTags: ["Me"],
+    }),
+    getMyCharges: builder.query<
+      {
+        charges: Array<
+          ChargeRates & {
+            provider: MFSProvider;
+            mfs_type: MFSType;
+          }
+        >;
+      },
+      void
+    >({
+      query: () => "/api/auth/my-charges",
+      providesTags: ["Charges", "Me"],
     }),
     getUsers: builder.query<
       { users: User[] },
@@ -341,6 +640,13 @@ export const apiSlice = createApi({
         url: `/api/users/${id}`,
         method: "PATCH",
         body,
+      }),
+      invalidatesTags: ["Users"],
+    }),
+    deleteUser: builder.mutation<{ deleted: boolean; id: number }, number>({
+      query: (id) => ({
+        url: `/api/users/${id}`,
+        method: "DELETE",
       }),
       invalidatesTags: ["Users"],
     }),
@@ -458,7 +764,27 @@ export const apiSlice = createApi({
     }),
     upsertMFSProvider: builder.mutation<
       { provider: MFSProviderSetting },
-      { code: string; name: string; logo_url: string; is_active: boolean }
+      {
+        code: string;
+        name: string;
+        logo_url: string;
+        is_active: boolean;
+        p2p_enabled?: boolean;
+        p2c_enabled?: boolean;
+        p2a_enabled?: boolean;
+        min_amount?: number;
+        max_amount?: number;
+        daily_limit?: number;
+        p2p_min_amount?: number;
+        p2p_max_amount?: number;
+        p2p_daily_limit?: number;
+        p2c_min_amount?: number;
+        p2c_max_amount?: number;
+        p2c_daily_limit?: number;
+        p2a_min_amount?: number;
+        p2a_max_amount?: number;
+        p2a_daily_limit?: number;
+      }
     >({
       query: ({ code, ...body }) => ({
         url: `/api/mfs/providers/${encodeURIComponent(code)}`,
@@ -480,7 +806,25 @@ export const apiSlice = createApi({
     }),
     addUserMFS: builder.mutation<
       { account: MFSAccount },
-      { userId: number; provider: MFSProvider; account_type?: MFSType; number: string; label?: string }
+      {
+        userId: number;
+        provider: MFSProvider;
+        account_type?: MFSType;
+        number: string;
+        label?: string;
+        min_amount?: number;
+        max_amount?: number;
+        daily_limit?: number;
+        p2p_min_amount?: number;
+        p2p_max_amount?: number;
+        p2p_daily_limit?: number;
+        p2c_min_amount?: number;
+        p2c_max_amount?: number;
+        p2c_daily_limit?: number;
+        p2a_min_amount?: number;
+        p2a_max_amount?: number;
+        p2a_daily_limit?: number;
+      }
     >({
       query: ({ userId, ...body }) => ({
         url: `/api/users/${userId}/mfs`,
@@ -489,11 +833,25 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["MFS"],
     }),
-    toggleMFS: builder.mutation<{ account: MFSAccount }, { id: number; is_active: boolean }>({
-      query: ({ id, is_active }) => ({
+    toggleMFS: builder.mutation<
+      { account: MFSAccount },
+      { id: number; is_active: boolean; status?: MFSApprovalStatus }
+    >({
+      query: ({ id, is_active, status }) => ({
         url: `/api/mfs/${id}`,
         method: "PATCH",
-        body: { is_active },
+        body: status ? { is_active, status } : { is_active },
+      }),
+      invalidatesTags: ["MFS"],
+    }),
+    updateMFSLimits: builder.mutation<
+      { account: MFSAccount },
+      { id: number; min_amount: number; max_amount: number; daily_limit: number }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/mfs/${id}/limits`,
+        method: "PATCH",
+        body,
       }),
       invalidatesTags: ["MFS"],
     }),
@@ -530,6 +888,17 @@ export const apiSlice = createApi({
         body,
       }),
       invalidatesTags: ["Roles"],
+    }),
+    updateRole: builder.mutation<
+      { role: RoleWithPermissions },
+      { currentName: string; name?: string; description?: string }
+    >({
+      query: ({ currentName, ...body }) => ({
+        url: `/api/roles/${encodeURIComponent(currentName)}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Roles", "Users"],
     }),
     deleteRole: builder.mutation<{ ok: boolean }, string>({
       query: (role) => ({
@@ -660,17 +1029,294 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Roles", "Me"],
     }),
+    getRateLimits: builder.query<{ rate_limits: RateLimitConfig }, void>({
+      query: () => "/api/system/rate-limits",
+      providesTags: ["Settings"],
+    }),
+    saveRateLimits: builder.mutation<{ rate_limits: RateLimitConfig }, RateLimitConfig>({
+      query: (body) => ({
+        url: "/api/system/rate-limits",
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Settings"],
+    }),
+    getBlockedIPs: builder.query<{ blocked_ips: BlockedIP[] }, void>({
+      query: () => "/api/system/blocked-ips",
+      providesTags: ["Settings"],
+    }),
+    blockIP: builder.mutation<
+      { blocked_ip: BlockedIP },
+      { ip: string; reason?: string; duration_sec?: number; user_name?: string }
+    >({
+      query: (body) => ({
+        url: "/api/system/blocked-ips",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Settings"],
+    }),
+    unblockIP: builder.mutation<{ unblocked: boolean }, number>({
+      query: (id) => ({
+        url: `/api/system/blocked-ips/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Settings"],
+    }),
+    unblockAllIPs: builder.mutation<{ cleared: boolean }, { expired?: boolean } | void>({
+      query: (arg) => ({
+        url: arg?.expired ? "/api/system/blocked-ips?expired=true" : "/api/system/blocked-ips",
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Settings"],
+    }),
+    getPaymentIPs: builder.query<{ payment_ips: PaymentIPRow[] }, void>({
+      query: () => "/api/system/payment-ips",
+      providesTags: ["Settings", "Ledger"],
+    }),
+    getEnvironment: builder.query<{ environment: EnvironmentConfig }, void>({
+      query: () => "/api/system/environment",
+      providesTags: ["Settings"],
+    }),
+    saveEnvironment: builder.mutation<{ environment: EnvironmentConfig }, EnvironmentConfig>({
+      query: (body) => ({
+        url: "/api/system/environment",
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Settings"],
+    }),
+    initiatePayment: builder.mutation<
+      { session: PaymentSession; payment_path: string; transaction: BalanceTransaction },
+      {
+        amount: number;
+        method: string;
+        mfs_type?: MFSType;
+        mfs_number?: string;
+        note?: string;
+        redirect_url?: string;
+        draft?: boolean;
+      }
+    >({
+      query: (body) => ({
+        url: "/api/payments/initiate",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Ledger"],
+    }),
+    getGatewayState: builder.query<
+      { routing: GatewayRoutingConfig; aggregators: AggregatorConfig[] },
+      void
+    >({
+      query: () => "/api/gateway/aggregators",
+      providesTags: ["Gateway"],
+    }),
+    saveGatewayRouting: builder.mutation<{ routing: GatewayRoutingConfig }, GatewayRoutingConfig>({
+      query: (body) => ({
+        url: "/api/gateway/routing",
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Gateway"],
+    }),
+    createAggregator: builder.mutation<
+      { aggregator: AggregatorConfig },
+      Omit<AggregatorConfig, "id" | "updated_at">
+    >({
+      query: (body) => ({
+        url: "/api/gateway/aggregators",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Gateway"],
+    }),
+    updateAggregator: builder.mutation<
+      { aggregator: AggregatorConfig },
+      Partial<Omit<AggregatorConfig, "updated_at">> & { id: number }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/gateway/aggregators/${id}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Gateway"],
+    }),
+    deleteAggregator: builder.mutation<{ ok: boolean }, number>({
+      query: (id) => ({
+        url: `/api/gateway/aggregators/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Gateway"],
+    }),
+    getDeveloperConfig: builder.query<{ config: DeveloperConfigPayload }, void>({
+      query: () => "/api/developers/config",
+      providesTags: ["Developer"],
+    }),
+    saveDeveloperConfig: builder.mutation<
+      { config: DeveloperConfigPayload },
+      DeveloperConfigPayload
+    >({
+      query: (body) => ({
+        url: "/api/developers/config",
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["Developer"],
+    }),
+    testWebhook: builder.mutation<
+      {
+        log: DeveloperConfigPayload["logs"][number];
+        logs: DeveloperConfigPayload["logs"];
+      },
+      { webhook_id?: string; url: string; secret?: string; event: string }
+    >({
+      query: (body) => ({
+        url: "/api/developers/webhooks/test",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Developer"],
+    }),
+    verifyDeveloperKey: builder.mutation<
+      {
+        valid: boolean;
+        merchant_id?: number;
+        merchant_name?: string;
+        key_label?: string;
+        key_type?: string;
+        mode?: string;
+        is_active?: boolean;
+        payment?: unknown;
+        transaction?: unknown;
+        payment_error?: string;
+        error?: string;
+      },
+      { api_key: string; reference?: string; token?: string }
+    >({
+      query: (body) => ({
+        url: "/api/developers/verify",
+        method: "POST",
+        body,
+      }),
+    }),
+    getBrandSettings: builder.query<{ brand: BrandSettings }, void>({
+      query: () => "/api/brand-settings",
+      providesTags: ["BrandSettings"],
+    }),
+    saveBrandSettings: builder.mutation<{ brand: BrandSettings }, BrandSettings>({
+      query: (body) => ({
+        url: "/api/brand-settings",
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["BrandSettings"],
+    }),
+    getNotices: builder.query<{ notices: Notice[] }, { all?: boolean } | void>({
+      query: (params) => (params?.all ? "/api/notices?all=true" : "/api/notices"),
+      providesTags: ["Notices"],
+    }),
+    createNotice: builder.mutation<
+      { notice: Notice },
+      { title: string; message: string; tone: NoticeTone; audience: NoticeAudience; is_active?: boolean }
+    >({
+      query: (body) => ({
+        url: "/api/notices",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Notices"],
+    }),
+    updateNotice: builder.mutation<
+      { notice: Notice },
+      { id: number; title?: string; message?: string; tone?: NoticeTone; audience?: NoticeAudience; is_active?: boolean }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/notices/${id}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Notices"],
+    }),
+    deleteNotice: builder.mutation<{ deleted: number }, number>({
+      query: (id) => ({
+        url: `/api/notices/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Notices"],
+    }),
+    getUserNotifications: builder.query<
+      {
+        notifications: {
+          id: number;
+          user_id: number;
+          title: string;
+          body: string;
+          tone: "info" | "success" | "warning" | "danger";
+          link: string;
+          txn_id?: number;
+          is_read: boolean;
+          created_at: string;
+        }[];
+        unread_count: number;
+      },
+      void
+    >({
+      query: () => "/api/user-notifications",
+      providesTags: ["UserNotifications"],
+    }),
+    markUserNotificationRead: builder.mutation<{ ok: boolean }, number>({
+      query: (id) => ({ url: `/api/user-notifications/${id}/read`, method: "POST" }),
+      invalidatesTags: ["UserNotifications"],
+    }),
+    markAllUserNotificationsRead: builder.mutation<{ ok: boolean }, void>({
+      query: () => ({ url: "/api/user-notifications/read-all", method: "POST" }),
+      invalidatesTags: ["UserNotifications"],
+    }),
+    clearUserNotifications: builder.mutation<{ ok: boolean }, void>({
+      query: () => ({ url: "/api/user-notifications", method: "DELETE" }),
+      invalidatesTags: ["UserNotifications"],
+    }),
+    getSMTPSettings: builder.query<{ smtp: SMTPConfig }, void>({
+      query: () => "/api/system/smtp",
+      providesTags: ["SMTP"],
+    }),
+    saveSMTPSettings: builder.mutation<{ smtp: SMTPConfig }, SMTPConfig>({
+      query: (body) => ({
+        url: "/api/system/smtp",
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["SMTP"],
+    }),
+    testSMTPSettings: builder.mutation<{ ok: boolean; message: string }, { to_email: string }>({
+      query: (body) => ({
+        url: "/api/system/smtp/test",
+        method: "POST",
+        body,
+      }),
+    }),
   }),
 });
 
 export const {
   useLoginMutation,
+  useRegisterMutation,
+  useGetPublicPartnersQuery,
+  useSubmitKYCMutation,
+  useUpdateProfileMutation,
+  useChangePasswordMutation,
+  useForgotPasswordMutation,
+  useResetPasswordMutation,
+  useReviewKYCMutation,
   useGetMeQuery,
+  useGetMyChargesQuery,
   useGetUsersQuery,
   useCreateUserMutation,
   useUpdateUserStatusMutation,
   useGetUserQuery,
   useUpdateUserMutation,
+  useDeleteUserMutation,
   useGetPartnerAgentsQuery,
   useAdjustBalanceMutation,
   useSetCreditLimitMutation,
@@ -682,6 +1328,7 @@ export const {
   useGetUserMFSQuery,
   useAddUserMFSMutation,
   useToggleMFSMutation,
+  useUpdateMFSLimitsMutation,
   useDeleteMFSMutation,
   useLazyLookupMFSQuery,
   useRequestDepositMutation,
@@ -697,6 +1344,7 @@ export const {
   useImpersonateMutation,
   useGetRolesQuery,
   useCreateRoleMutation,
+  useUpdateRoleMutation,
   useDeleteRoleMutation,
   useUpdateRolePermissionsMutation,
   useGetRoleChargesQuery,
@@ -712,4 +1360,36 @@ export const {
   useGetPartnerAgentMFSChargesQuery,
   useUpsertPartnerAgentMFSChargeMutation,
   useDeletePartnerAgentMFSChargeMutation,
+  useGetRateLimitsQuery,
+  useSaveRateLimitsMutation,
+  useGetEnvironmentQuery,
+  useSaveEnvironmentMutation,
+  useInitiatePaymentMutation,
+  useGetGatewayStateQuery,
+  useSaveGatewayRoutingMutation,
+  useCreateAggregatorMutation,
+  useUpdateAggregatorMutation,
+  useDeleteAggregatorMutation,
+  useGetDeveloperConfigQuery,
+  useSaveDeveloperConfigMutation,
+  useTestWebhookMutation,
+  useVerifyDeveloperKeyMutation,
+  useGetBrandSettingsQuery,
+  useSaveBrandSettingsMutation,
+  useGetBlockedIPsQuery,
+  useBlockIPMutation,
+  useUnblockIPMutation,
+  useUnblockAllIPsMutation,
+  useGetPaymentIPsQuery,
+  useGetNoticesQuery,
+  useCreateNoticeMutation,
+  useUpdateNoticeMutation,
+  useDeleteNoticeMutation,
+  useGetUserNotificationsQuery,
+  useMarkUserNotificationReadMutation,
+  useMarkAllUserNotificationsReadMutation,
+  useClearUserNotificationsMutation,
+  useGetSMTPSettingsQuery,
+  useSaveSMTPSettingsMutation,
+  useTestSMTPSettingsMutation,
 } = apiSlice;

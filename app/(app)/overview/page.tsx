@@ -1,8 +1,15 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePermissions } from "@/store/hooks";
-import { useGetTransactionsQuery, useGetUsersQuery } from "@/store/apiSlice";
+import {
+  useGetMeQuery,
+  useGetTransactionsQuery,
+  useGetUsersQuery,
+  useGetUserTransactionsQuery,
+  type BalanceTransaction,
+} from "@/store/apiSlice";
 import { Icon } from "@/components/ui/Icons";
 import {
   Avatar,
@@ -11,23 +18,206 @@ import {
   Card,
   CardHeader,
   EmptyState,
-  PageHeader,
   Skeleton,
-  StatCard,
 } from "@/components/ui/primitives";
 import { Money } from "@/components/ui/preview";
-import { cn, formatDate, roleStyle, timeAgo } from "@/lib/cn";
+import { cn, formatDate, mfsTypeLabel, profilePath, roleStyle, timeAgo } from "@/lib/cn";
+import { RequestDrawer } from "../transactions/RequestDrawer";
+import { AddMoneyDrawer } from "../transactions/AddMoneyDrawer";
 
 const ROLE_ORDER = ["admin", "merchant", "partner", "agent"] as const;
 
-export default function OverviewPage() {
-  const { user, canReadUsers, canCreateUsers, has } = usePermissions();
-  const canReadTxns = has("transactions:read");
+const STATUS_DOT: Record<string, string> = {
+  completed: "bg-emerald-500",
+  pending: "bg-amber-500",
+  processing: "bg-sky-500",
+  draft: "bg-slate-400",
+  failed: "bg-rose-500",
+  cancelled: "bg-slate-400",
+  reversed: "bg-slate-500",
+};
 
+const METHOD_COLOR: Record<string, string> = {
+  bkash: "bg-pink-500",
+  nagad: "bg-orange-500",
+  rocket: "bg-violet-500",
+  bank: "bg-sky-500",
+  manual: "bg-slate-500",
+  internal: "bg-indigo-500",
+};
+
+function CashflowChart({ txns }: { txns: BalanceTransaction[] }) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const days = useMemo(() => {
+    const out: { key: string; label: string; credit: number; debit: number; count: number }[] = [];
+    const now = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString(undefined, { weekday: "short" });
+      out.push({ key, label, credit: 0, debit: 0, count: 0 });
+    }
+    const map = new Map(out.map((d) => [d.key, d]));
+    for (const t of txns) {
+      if (t.status === "cancelled" || t.status === "failed") continue;
+      const key = new Date(t.created_at).toISOString().slice(0, 10);
+      const bucket = map.get(key);
+      if (!bucket) continue;
+      bucket.count += 1;
+      if (t.type === "credit") bucket.credit += t.amount;
+      else bucket.debit += t.amount;
+    }
+    return out;
+  }, [txns]);
+
+  const maxVal = Math.max(100, ...days.map((d) => Math.max(d.credit, d.debit)));
+
+  return (
+    <div className="p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+        <div className="flex items-center gap-4">
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+            <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
+            Credit (In)
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+            <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" />
+            Debit (Out)
+          </span>
+        </div>
+        {hoverIdx !== null && days[hoverIdx] ? (
+          <span className="tnum text-[11.5px] font-medium text-slate-700">
+            {days[hoverIdx].label}:{" "}
+            <span className="text-emerald-700">+৳{days[hoverIdx].credit.toLocaleString()}</span> ·{" "}
+            <span className="text-amber-700">−৳{days[hoverIdx].debit.toLocaleString()}</span> (
+            {days[hoverIdx].count} txns)
+          </span>
+        ) : (
+          <span className="text-[11.5px] text-slate-400">Last 7 days · hover bars for details</span>
+        )}
+      </div>
+
+      <div className="relative h-[180px] w-full">
+        <svg viewBox="0 0 420 150" className="h-full w-full overflow-visible" preserveAspectRatio="none">
+          {[0.25, 0.5, 0.75, 1].map((frac) => {
+            const y = 130 - frac * 115;
+            return (
+              <line
+                key={frac}
+                x1={0}
+                x2={420}
+                y1={y}
+                y2={y}
+                stroke="#eef0f6"
+                strokeDasharray="3 3"
+              />
+            );
+          })}
+          <line x1={0} x2={420} y1={130} y2={130} stroke="#e5e8f0" />
+
+          {days.map((d, i) => {
+            const xBase = i * 60 + 14;
+            const cH = Math.max(d.credit > 0 ? 4 : 0, (d.credit / maxVal) * 115);
+            const dH = Math.max(d.debit > 0 ? 4 : 0, (d.debit / maxVal) * 115);
+            const active = hoverIdx === i;
+            return (
+              <g
+                key={d.key}
+                onMouseEnter={() => setHoverIdx(i)}
+                onMouseLeave={() => setHoverIdx(null)}
+                className="cursor-pointer"
+              >
+                <rect
+                  x={xBase - 6}
+                  y={10}
+                  width={44}
+                  height={125}
+                  rx={6}
+                  fill={active ? "#f3f5fa" : "transparent"}
+                />
+                <rect
+                  x={xBase}
+                  y={130 - cH}
+                  width={13}
+                  height={cH}
+                  rx={3}
+                  fill="#10b981"
+                  opacity={active || hoverIdx === null ? 0.92 : 0.45}
+                />
+                <rect
+                  x={xBase + 16}
+                  y={130 - dH}
+                  width={13}
+                  height={dH}
+                  rx={3}
+                  fill="#f59e0b"
+                  opacity={active || hoverIdx === null ? 0.92 : 0.45}
+                />
+                <text
+                  x={xBase + 15}
+                  y={145}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fill={active ? "#0f172a" : "#64748b"}
+                  fontWeight={active ? "600" : "500"}
+                >
+                  {d.label}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+export default function OverviewPage() {
+  const { user, canReadUsers, has } = usePermissions();
+  const canReadTxns = has("transactions:read");
+  const canRequestMove = has("transactions:create") && user?.role !== "admin";
+  const [reqOpen, setReqOpen] = useState(false);
+  const [reqDir, setReqDir] = useState<"deposit" | "withdraw">("deposit");
+  const [addMoneyOpen, setAddMoneyOpen] = useState(false);
+
+  useGetMeQuery(undefined, { skip: !user, pollingInterval: 8000 });
   const { data: usersData, isLoading: loadingUsers } = useGetUsersQuery(undefined, {
     skip: !canReadUsers,
   });
-  const { data: txnData } = useGetTransactionsQuery({ limit: 200 }, { skip: !canReadTxns });
+  const { data: globalTxnData } = useGetTransactionsQuery(
+    { limit: 200 },
+    { skip: !canReadTxns, pollingInterval: 5000 }
+  );
+  const { data: selfTxnData } = useGetUserTransactionsQuery(user?.id ?? 0, {
+    skip: !user || canReadTxns,
+    pollingInterval: 5000,
+  });
+
+  const txns = useMemo(
+    () => (canReadTxns ? globalTxnData?.transactions : selfTxnData?.transactions) ?? [],
+    [canReadTxns, globalTxnData, selfTxnData]
+  );
+
+  const methodBreakdown = useMemo(() => {
+    const totals: Record<string, number> = {};
+    let grand = 0;
+    for (const t of txns) {
+      if (t.status !== "completed") continue;
+      const m = (t.mfs_provider || t.method || "manual").toLowerCase();
+      totals[m] = (totals[m] ?? 0) + t.amount;
+      grand += t.amount;
+    }
+    return Object.entries(totals)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([method, amount]) => ({
+        method,
+        amount,
+        pct: grand > 0 ? Math.round((amount / grand) * 100) : 0,
+      }));
+  }, [txns]);
 
   if (!user) return null;
 
@@ -46,119 +236,202 @@ export default function OverviewPage() {
   const totalBalance = users.reduce((s, u) => s + u.balance, 0);
   const negatives = users.filter((u) => u.balance < 0);
 
-  const txns = txnData?.transactions ?? [];
-  const credited = txns.filter((t) => t.type === "credit").reduce((s, t) => s + t.amount, 0);
-  const debited = txns.filter((t) => t.type === "debit").reduce((s, t) => s + t.amount, 0);
-  const recentTx = txns.slice(0, 6);
+  const completedVolume = txns
+    .filter((t) => t.status === "completed")
+    .reduce((s, t) => s + t.amount, 0);
+  const pendingCount = txns.filter((t) => t.status === "pending").length;
+  const credited = txns
+    .filter((t) => t.type === "credit" && t.status === "completed")
+    .reduce((s, t) => s + t.amount, 0);
+  const debited = txns
+    .filter((t) => t.type === "debit" && t.status === "completed")
+    .reduce((s, t) => s + t.amount, 0);
+  const recentTx = txns.slice(0, 8);
 
   const rs = roleStyle(user.role);
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
-  /* -------- Non-privileged (merchant/agent) simple workspace -------- */
-  if (!canReadUsers) {
-    return (
-      <>
-        <PageHeader
-          title={`${greeting}, ${user.name.split(" ")[0]}`}
-          description="Your balance, role and the permissions granted to you."
-          icon={<Icon.Grid width={20} height={20} />}
-        />
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <Card className="p-5 lg:col-span-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              Your balance
-            </p>
-            <p className={cn("mt-1 text-[30px] font-bold tracking-[-0.02em]", user.balance < 0 ? "text-rose-600" : "text-slate-900")}>
-              <Money amount={user.balance} />
-            </p>
-            {user.credit_limit > 0 && (
-              <p className="mt-1 text-[12.5px] text-slate-500">
-                Credit limit <Money amount={user.credit_limit} /> · available{" "}
-                <span className="font-medium text-emerald-700">
-                  <Money amount={user.balance + user.credit_limit} />
-                </span>
-              </p>
-            )}
-          </Card>
-          <Card className="lg:col-span-2">
-            <CardHeader title="Account" subtitle="Read from the gateway on sign-in" />
-            <dl className="grid grid-cols-1 gap-px bg-line-soft sm:grid-cols-2">
-              {[
-                ["Account ID", `#${user.id}`],
-                ["Role", rs.label],
-                ["Email", user.email],
-                ...(user.partner_name ? [["Parent partner", user.partner_name] as [string, string]] : []),
-                ["Joined", formatDate(user.created_at)],
-                ["Status", user.is_active ? "Active" : "Disabled"],
-              ].map(([k, v]) => (
-                <div key={k} className="bg-white px-5 py-3">
-                  <dt className="text-[12px] text-slate-500">{k}</dt>
-                  <dd className="mt-0.5 text-[13.5px] font-medium text-slate-900">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </Card>
-        </div>
-      </>
-    );
-  }
+  const kpis = canReadUsers
+    ? [
+        {
+          label: "Total balance",
+          value: loadingUsers ? "—" : <Money amount={totalBalance} />,
+          hint: negatives.length ? `${negatives.length} in overdraft` : "across all accounts",
+          icon: <Icon.Card width={14} height={14} />,
+          tone: "bg-brand-50 text-brand-600",
+        },
+        {
+          label: "Credited",
+          value: <Money amount={credited} />,
+          hint: "completed inflows",
+          icon: <Icon.Plus width={14} height={14} />,
+          tone: "bg-emerald-50 text-emerald-600",
+        },
+        {
+          label: "Debited",
+          value: <Money amount={debited} />,
+          hint: "completed outflows",
+          icon: <Icon.Trend width={14} height={14} />,
+          tone: "bg-amber-50 text-amber-600",
+        },
+        {
+          label: "Accounts",
+          value: loadingUsers ? "—" : String(users.length),
+          hint: `${active.length} active · ${partners.length} partners`,
+          icon: <Icon.Users width={14} height={14} />,
+          tone: "bg-violet-50 text-violet-600",
+        },
+      ]
+    : [
+        {
+          label: "Your balance",
+          value: <Money amount={user.balance} />,
+          hint:
+            user.credit_limit > 0
+              ? `available ৳${(user.balance + user.credit_limit).toLocaleString()}`
+              : "current wallet",
+          icon: <Icon.Card width={14} height={14} />,
+          tone: user.balance < 0 ? "bg-amber-50 text-amber-600" : "bg-emerald-50 text-emerald-600",
+        },
+        {
+          label: "Completed volume",
+          value: <Money amount={completedVolume} />,
+          hint: `${txns.filter((t) => t.status === "completed").length} completed txns`,
+          icon: <Icon.Trend width={14} height={14} />,
+          tone: "bg-brand-50 text-brand-600",
+        },
+        {
+          label: "Pending requests",
+          value: String(pendingCount),
+          hint: "awaiting review",
+          icon: <Icon.Receipt width={14} height={14} />,
+          tone: "bg-amber-50 text-amber-600",
+        },
+        {
+          label: "Credited / Debited",
+          value: `৳${credited.toLocaleString()}`,
+          hint: `debited ৳${debited.toLocaleString()}`,
+          icon: <Icon.Plus width={14} height={14} />,
+          tone: "bg-violet-50 text-violet-600",
+        },
+      ];
 
-  /* ----------------------------- Admin / staff dashboard ----------------------------- */
   return (
     <>
-      <PageHeader
-        title={`${greeting}, ${user.name.split(" ")[0]}`}
-        description="Live snapshot of balances, accounts and ledger activity."
-        icon={<Icon.Grid width={20} height={20} />}
-        action={
-          canCreateUsers ? (
-            <Link href="/directory">
-              <Button variant="primary" icon={<Icon.Plus width={16} height={16} />}>
-                Create account
-              </Button>
-            </Link>
-          ) : undefined
-        }
-      />
+      {canRequestMove && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white px-4 py-3 shadow-card">
+          <div>
+            <p className="text-[13.5px] font-semibold text-slate-900">
+              Manual Deposit &amp; Withdrawal
+            </p>
+            <p className="text-[12px] text-slate-500">
+              Submit a manual deposit or withdrawal request for admin review · Available{" "}
+              <span className="font-semibold text-emerald-700">
+                <Money amount={user.balance + user.credit_limit} />
+              </span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Icon.Card width={14} height={14} />}
+              onClick={() => setAddMoneyOpen(true)}
+            >
+              Add Money (Gateway)
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Icon.Plus width={14} height={14} />}
+              onClick={() => {
+                setReqDir("deposit");
+                setReqOpen(true);
+              }}
+            >
+              Manual Deposit
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Icon.ArrowDown width={14} height={14} />}
+              onClick={() => {
+                setReqDir("withdraw");
+                setReqOpen(true);
+              }}
+            >
+              Manual Withdraw
+            </Button>
+          </div>
+        </div>
+      )}
 
-      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Total balance"
-          value={loadingUsers ? "—" : <Money amount={totalBalance} />}
-          icon={<Icon.Card width={18} height={18} />}
-          tone="brand"
-          footnote={negatives.length ? `${negatives.length} in overdraft` : "Across all accounts"}
-        />
-        <StatCard
-          label="Credited"
-          value={<Money amount={credited} />}
-          icon={<Icon.Plus width={18} height={18} />}
-          tone="emerald"
-          footnote="Funds added"
-        />
-        <StatCard
-          label="Debited"
-          value={<Money amount={debited} />}
-          icon={<Icon.Trend width={18} height={18} />}
-          tone="amber"
-          footnote="Funds withdrawn"
-        />
-        <StatCard
-          label="Accounts"
-          value={loadingUsers ? "—" : users.length}
-          icon={<Icon.Users width={18} height={18} />}
-          tone="violet"
-          footnote={`${active.length} active · ${partners.length} partners`}
-        />
+      {/* 4-Column Elevated Metric Cards */}
+      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {kpis.map((c) => (
+          <Card key={c.label} className="p-4 transition-shadow duration-200 hover:shadow-pop">
+            <div className="flex items-center justify-between gap-2">
+              <p className="truncate text-[12px] font-medium text-slate-500">{c.label}</p>
+              <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-lg", c.tone)}>
+                {c.icon}
+              </span>
+            </div>
+            <p className="tnum mt-2 truncate text-[21px] font-bold leading-none tracking-[-0.02em] text-slate-900">
+              {c.value}
+            </p>
+            <p className="mt-1.5 truncate text-[11.5px] text-slate-400">{c.hint}</p>
+          </Card>
+        ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-        {/* Recent ledger */}
+
+      {/* Real-time Cashflow Graph + Breakdown */}
+      <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-3">
           <CardHeader
-            title="Recent transactions"
-            subtitle="Latest balance movements"
+            title="Cashflow & Transaction Trend"
+            subtitle="7-day real-time credit vs debit volume"
+          />
+          <CashflowChart txns={txns} />
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader title="Volume by Channel" subtitle="Completed transactions by method" />
+          <div className="space-y-3 p-4">
+            {methodBreakdown.length === 0 ? (
+              <p className="py-6 text-center text-[12.5px] text-slate-400">
+                No completed transactions yet.
+              </p>
+            ) : (
+              methodBreakdown.map((m) => (
+                <div key={m.method}>
+                  <div className="mb-1 flex items-center justify-between text-[12.5px]">
+                    <span className="flex items-center gap-2 font-medium capitalize text-slate-700">
+                      <span className={cn("h-2 w-2 rounded-full", METHOD_COLOR[m.method] ?? "bg-slate-400")} />
+                      {m.method}
+                    </span>
+                    <span className="tnum text-[12px] font-semibold text-slate-800">
+                      <Money amount={m.amount} /> ({m.pct}%)
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
+                    <div
+                      className={cn("h-full rounded-full transition-all duration-700", METHOD_COLOR[m.method] ?? "bg-brand-500")}
+                      style={{ width: `${Math.max(m.pct, 4)}%` }}
+                    />
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {/* Live Recent Transactions + Account / Role Summary */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <Card className="lg:col-span-3">
+          <CardHeader
+            title="Real-time transactions"
+            subtitle="Auto-updating every 5 seconds"
             action={
               <Link href="/transactions">
                 <Button size="sm" variant="ghost">
@@ -172,24 +445,44 @@ export default function OverviewPage() {
             <EmptyState
               icon={<Icon.Receipt width={20} height={20} />}
               title="No transactions yet"
-              body="Add or withdraw money from the Directory to get started."
+              body="Transactions will appear here live as they happen."
             />
           ) : (
             <ul className="divide-y divide-line-soft">
               {recentTx.map((t) => (
                 <li key={t.id} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50/70">
-                  <span className={cn(
-                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
-                    t.type === "credit" ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"
-                  )}>
+                  <span
+                    className={cn(
+                      "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+                      t.type === "credit" ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"
+                    )}
+                  >
                     <Icon.Plus width={14} height={14} className={t.type === "debit" ? "rotate-45" : ""} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-medium text-slate-900">{t.user_name}</p>
-                    <p className="truncate text-[11.5px] text-slate-400">{t.note || "—"} · {timeAgo(t.created_at)}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-[13px] font-medium text-slate-900">
+                        {canReadUsers ? t.user_name : t.reference}
+                      </p>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold capitalize text-slate-600">
+                        <span className={cn("h-1.5 w-1.5 rounded-full", STATUS_DOT[t.status] ?? "bg-slate-400")} />
+                        {t.status}
+                      </span>
+                    </div>
+                    <p className="truncate text-[11.5px] text-slate-400">
+                      <span className="capitalize">{t.method}</span>
+                      {t.mfs_type ? ` · ${mfsTypeLabel(t.mfs_type)}` : ""}
+                      {t.note ? ` · ${t.note}` : ""} · {timeAgo(t.created_at)}
+                    </p>
                   </div>
-                  <span className={cn("tnum text-[13px] font-semibold", t.type === "credit" ? "text-emerald-700" : "text-amber-700")}>
-                    {t.type === "credit" ? "+" : "−"}<Money amount={t.amount} />
+                  <span
+                    className={cn(
+                      "tnum whitespace-nowrap text-[13px] font-semibold",
+                      t.type === "credit" ? "text-emerald-700" : "text-amber-700"
+                    )}
+                  >
+                    {t.type === "credit" ? "+" : "−"}
+                    <Money amount={t.amount} />
                   </span>
                 </li>
               ))}
@@ -198,65 +491,112 @@ export default function OverviewPage() {
         </Card>
 
         <div className="space-y-4 lg:col-span-2">
-          <Card>
-            <CardHeader title="Accounts by role" subtitle="Live from gateway" />
-            <div className="space-y-3 p-4">
-              {loadingUsers
-                ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)
-                : byRole.map(({ role, count }) => {
-                    const s = roleStyle(role);
-                    const pct = Math.round((count / total) * 100);
-                    return (
-                      <div key={role}>
-                        <div className="mb-1 flex items-center justify-between text-[12.5px]">
-                          <span className="flex items-center gap-2 font-medium text-slate-700">
-                            <span className={cn("h-2 w-2 rounded-full", s.dot)} />
-                            {s.label}
-                          </span>
-                          <span className="tnum text-slate-500">{count}</span>
-                        </div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
-                          <div className={cn("h-full rounded-full transition-all duration-700", s.avatar)} style={{ width: `${Math.max(pct, count ? 4 : 0)}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-            </div>
-          </Card>
+          {canReadUsers ? (
+            <>
+              <Card>
+                <CardHeader title="Accounts by role" subtitle="Live from gateway" />
+                <div className="space-y-3 p-4">
+                  {loadingUsers
+                    ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)
+                    : byRole.map(({ role, count }) => {
+                        const s = roleStyle(role);
+                        const pct = Math.round((count / total) * 100);
+                        return (
+                          <div key={role}>
+                            <div className="mb-1 flex items-center justify-between text-[12.5px]">
+                              <span className="flex items-center gap-2 font-medium text-slate-700">
+                                <span className={cn("h-2 w-2 rounded-full", s.dot)} />
+                                {s.label}
+                              </span>
+                              <span className="tnum text-slate-500">{count}</span>
+                            </div>
+                            <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
+                              <div
+                                className={cn("h-full rounded-full transition-all duration-700", s.avatar)}
+                                style={{ width: `${Math.max(pct, count ? 4 : 0)}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                </div>
+              </Card>
 
-          <Card>
-            <CardHeader
-              title="Recently added"
-              action={
-                <Link href="/directory">
-                  <Button size="sm" variant="ghost">All<Icon.ChevronRight width={14} height={14} /></Button>
-                </Link>
-              }
-            />
-            {loadingUsers ? (
-              <div className="space-y-3 p-5">
-                {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}
-              </div>
-            ) : (
-              <ul className="divide-y divide-line-soft">
-                {recent.map((u) => {
-                  const s = roleStyle(u.role);
-                  return (
-                    <li key={u.id} className="flex items-center gap-3 px-4 py-2.5">
-                      <Avatar name={u.name} size="xs" color={s.avatar} />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12.5px] font-medium text-slate-900">{u.name}</p>
-                        <p className="truncate text-[11px] text-slate-500">{timeAgo(u.created_at)}</p>
-                      </div>
-                      <Badge className={s.badge}>{s.label}</Badge>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Card>
+              <Card>
+                <CardHeader
+                  title="Recently added"
+                  action={
+                    <Link href="/directory">
+                      <Button size="sm" variant="ghost">
+                        All
+                        <Icon.ChevronRight width={14} height={14} />
+                      </Button>
+                    </Link>
+                  }
+                />
+                {loadingUsers ? (
+                  <div className="space-y-3 p-5">
+                    {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-line-soft">
+                    {recent.map((u) => {
+                      const s = roleStyle(u.role);
+                      return (
+                        <li key={u.id}>
+                          <Link
+                            href={profilePath(u)}
+                            className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50"
+                          >
+                            <Avatar name={u.name} size="xs" color={s.avatar} />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[12.5px] font-medium text-slate-900">{u.name}</p>
+                              <p className="truncate text-[11px] text-slate-500">{timeAgo(u.created_at)}</p>
+                            </div>
+                            <Badge className={s.badge}>{s.label}</Badge>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Card>
+            </>
+          ) : (
+            <Card>
+              <CardHeader title="Account" subtitle="Your verified profile details" />
+              <dl className="grid grid-cols-1 gap-px bg-line-soft sm:grid-cols-2 lg:grid-cols-1">
+                {[
+                  ["Name", user.name],
+                  ["Role", rs.label],
+                  ["Email", user.email],
+                  ...(user.partner_name ? [["Parent partner", user.partner_name] as [string, string]] : []),
+                  ["Joined", formatDate(user.created_at)],
+                  ["Status", user.is_active ? "Active" : "Blocked"],
+                ].map(([k, v]) => (
+                  <div key={k} className="bg-white px-4 py-2.5">
+                    <dt className="text-[11.5px] text-slate-500">{k}</dt>
+                    <dd className="mt-0.5 text-[13px] font-medium text-slate-900">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Card>
+          )}
         </div>
       </div>
+      {canRequestMove && (
+        <>
+          <RequestDrawer
+            open={reqOpen}
+            onClose={() => setReqOpen(false)}
+            initialDirection={reqDir}
+          />
+          <AddMoneyDrawer
+            open={addMoneyOpen}
+            onClose={() => setAddMoneyOpen(false)}
+          />
+        </>
+      )}
     </>
   );
 }

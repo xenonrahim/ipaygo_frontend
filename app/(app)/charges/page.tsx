@@ -65,7 +65,7 @@ export default function ChargesPage() {
     <>
       <PageHeader
         title="Charges & rates"
-        description="Default MFS operator & type (P2P / P2C / P2A) rates. Switch tabs to customize by role or individual user."
+        description="Default MFS operator & type (Personal / Merchant / Agent) rates. Switch tabs to customize by role or individual user."
         icon={<Icon.Chart width={20} height={20} />}
       />
 

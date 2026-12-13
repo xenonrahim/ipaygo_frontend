@@ -14,9 +14,9 @@ import { cn } from "@/lib/cn";
 
 const PROVIDERS: MFSProvider[] = ["bkash", "nagad", "rocket"];
 const TYPES: { code: MFSType; name: string; desc: string }[] = [
-  { code: "p2p", name: "P2P", desc: "Personal" },
-  { code: "p2c", name: "P2C", desc: "Merchant" },
-  { code: "p2a", name: "P2A", desc: "Agent" },
+  { code: "p2p", name: "Personal", desc: "Personal account" },
+  { code: "p2c", name: "Merchant", desc: "Merchant account" },
+  { code: "p2a", name: "Agent", desc: "Agent account" },
 ];
 
 export interface MfsRateRow extends ChargeRates {
@@ -180,7 +180,7 @@ export function MfsRateMatrix({
                           {setting?.name || ps.label}
                         </span>
                         <Badge className={ps.cls} dot={ps.dot}>
-                          P2P · P2C · P2A
+                          Personal · Merchant · Agent
                         </Badge>
                       </div>
                     </div>

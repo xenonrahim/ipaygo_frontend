@@ -1,7 +1,7 @@
 export type IconName =
   | "Grid" | "Users" | "User" | "Hierarchy" | "Shield" | "Settings" | "Store"
   | "Receipt" | "Chart" | "Card" | "Link" | "Plug" | "Message"
-  | "Palette" | "Code" | "Doc";
+  | "Palette" | "Code" | "Doc" | "Bell" | "Percent" | "Mail";
 
 export type NavSection = "Workspace" | "Administration" | "Preferences";
 
@@ -56,16 +56,24 @@ export const NAV: NavItem[] = [
   },
   {
     href: "/mfs",
-    label: "MFS Numbers",
+    label: "MFS Accounts",
     icon: "Card",
-    permissions: ["users:read", "agents:read"],
+    permissions: ["users:read", "agents:read", "transactions:create"],
+    roles: ["admin", "partner", "agent"],
     section: "Workspace",
   },
   {
     href: "/charges",
     label: "Charges & Rates",
-    icon: "Chart",
+    icon: "Percent",
     permissions: ["balance:manage", "roles:manage"],
+    section: "Workspace",
+  },
+  {
+    href: "/my-charges",
+    label: "My Charges & Rates",
+    icon: "Percent",
+    roles: ["merchant", "partner", "agent"],
     section: "Workspace",
   },
   {
@@ -103,6 +111,12 @@ export const NAV: NavItem[] = [
         roles: ["admin"],
       },
       {
+        href: "/agents",
+        label: "Agents",
+        icon: "User",
+        permissions: ["users:read", "agents:read"],
+      },
+      {
         href: "/roles",
         label: "Roles & Access",
         icon: "Shield",
@@ -116,6 +130,12 @@ export const NAV: NavItem[] = [
     icon: "Settings",
     section: "Administration",
     children: [
+      {
+        href: "/gateway",
+        label: "Gateway & Aggregators",
+        icon: "Plug",
+        roles: ["admin"],
+      },
       {
         href: "/mfs-settings",
         label: "MFS Settings",
@@ -133,8 +153,7 @@ export const NAV: NavItem[] = [
         href: "/developers",
         label: "Developers",
         icon: "Code",
-        roles: ["admin"],
-        preview: true,
+        roles: ["merchant"],
       },
       {
         href: "/system-settings",
@@ -143,7 +162,27 @@ export const NAV: NavItem[] = [
         roles: ["admin"],
         preview: true,
       },
+      {
+        href: "/smtp-settings",
+        label: "SMTP Configuration",
+        icon: "Mail",
+        roles: ["admin"],
+      },
     ],
+  },
+  {
+    href: "/blocked-ips",
+    label: "Blocked IPs",
+    icon: "Shield",
+    section: "Administration",
+    roles: ["admin"],
+  },
+  {
+    href: "/notices",
+    label: "Notices",
+    icon: "Bell",
+    section: "Administration",
+    roles: ["admin"],
   },
 
   // Preferences — personal account & session

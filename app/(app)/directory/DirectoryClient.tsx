@@ -8,12 +8,15 @@ import { startImpersonation } from "@/store/authSlice";
 import {
   useGetUsersQuery,
   useImpersonateMutation,
+  useReviewKYCMutation,
   useUpdateUserStatusMutation,
 } from "@/store/apiSlice";
 import { CreateAccountDrawer } from "./CreateAccountDrawer";
+import { DeleteAccountModal } from "./DeleteAccountModal";
 import { MoneyDrawer } from "./MoneyDrawer";
 import { EditAccountDrawer } from "./EditAccountDrawer";
 import { UserRatesModal } from "@/components/ui/UserRatesModal";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
 import { Icon } from "@/components/ui/Icons";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
@@ -27,7 +30,7 @@ import {
   Select,
   Skeleton,
 } from "@/components/ui/primitives";
-import { cn, formatDate, roleStyle } from "@/lib/cn";
+import { cn, formatDate, profilePath, roleStyle } from "@/lib/cn";
 import { Money } from "@/components/ui/preview";
 import type { User } from "@/store/authSlice";
 
@@ -42,12 +45,17 @@ export function DirectoryClient() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const { user, canReadUsers, canCreateUsers, canUpdateUsers } = usePermissions();
+  const { user, canReadUsers, canCreateUsers, canUpdateUsers, canDeleteUsers } = usePermissions();
   const canManageBalance = useAppSelector((st) => st.auth.permissions.includes("balance:manage"));
   const [moneyTarget, setMoneyTarget] = useState<User | null>(null);
   const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
   const [editTarget, setEditTarget] = useState<User | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
   const [ratesTarget, setRatesTarget] = useState<User | null>(null);
+  const [kycConfirm, setKycConfirm] = useState<{
+    user: User;
+    status: "verified" | "pending";
+  } | null>(null);
 
   const [roleFilter, setRoleFilter] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "disabled">("all");
@@ -70,6 +78,7 @@ export function DirectoryClient() {
     { skip: !canReadUsers }
   );
   const [updateStatus] = useUpdateUserStatusMutation();
+  const [reviewKYC] = useReviewKYCMutation();
   const [impersonate] = useImpersonateMutation();
   const [impId, setImpId] = useState<number | null>(null);
 
@@ -160,10 +169,23 @@ export function DirectoryClient() {
 
   const activeCount = (data?.users ?? []).filter((u) => u.is_active).length;
 
+  const toggleKyc = async (u: User, status: "verified" | "pending") => {
+    setPendingId(u.id);
+    try {
+      await reviewKYC({ id: u.id, status }).unwrap();
+      dispatch(pushToast({ tone: status === "verified" ? "success" : "info", title: status === "verified" ? "KYC verified" : "KYC set to pending", body: `${u.name} KYC updated.` }));
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      dispatch(pushToast({ tone: "danger", title: "KYC update failed", body: e?.data?.error ?? "Rejected." }));
+    } finally {
+      setPendingId(null);
+    }
+  };
+
   const rowMenu = (u: User): (MenuItem | "divider")[] => {
     const self = u.id === user.id;
     const items: (MenuItem | "divider")[] = [
-      { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${u.id}`) },
+      { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(profilePath(u)) },
       { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(u) },
     ];
     if (canManageBalance) {
@@ -175,6 +197,18 @@ export function DirectoryClient() {
     if (canUpdateUsers) {
       items.push({ label: "Edit profile", icon: <Icon.Edit width={15} height={15} />, onClick: () => setEditTarget(u) });
     }
+    if (isAdmin && u.role !== "admin") {
+      items.push({
+        label: u.kyc_status === "verified" ? "Mark KYC pending" : "Verify KYC",
+        icon: <Icon.Shield width={15} height={15} />,
+        onClick: () =>
+          setKycConfirm({
+            user: u,
+            status: u.kyc_status === "verified" ? "pending" : "verified",
+          }),
+        disabled: pendingId === u.id,
+      });
+    }
     if (isAdmin && !self && u.is_active) {
       items.push({ label: "Login as", icon: <Icon.Logout width={15} height={15} />, onClick: () => loginAs(u.id, u.name), disabled: impId === u.id });
     }
@@ -185,6 +219,15 @@ export function DirectoryClient() {
         tone: u.is_active ? "danger" : "default",
         onClick: () => toggleStatus(u.id, u.name, !u.is_active),
         disabled: pendingId === u.id,
+      });
+    }
+    if (canDeleteUsers && !self) {
+      if (!canUpdateUsers) items.push("divider");
+      items.push({
+        label: "Delete permanently",
+        icon: <Icon.X width={15} height={15} />,
+        tone: "danger",
+        onClick: () => setDeleteTarget(u),
       });
     }
     return items;
@@ -240,8 +283,8 @@ export function DirectoryClient() {
             </p>
           )}
 
-          <div className="flex flex-1 items-center gap-2 lg:max-w-md lg:justify-end">
-            <div className="relative flex-1 lg:max-w-[240px]">
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-1 sm:items-center lg:max-w-md lg:justify-end">
+            <div className="relative w-full sm:flex-1 lg:max-w-[240px]">
               <Icon.Search
                 width={16}
                 height={16}
@@ -268,7 +311,7 @@ export function DirectoryClient() {
             <Select
               value={status}
               onChange={(e) => setStatus(e.target.value as typeof status)}
-              className="w-[130px]"
+              className="w-full sm:w-[130px]"
               aria-label="Filter by status"
             >
               <option value="all">All status</option>
@@ -313,7 +356,7 @@ export function DirectoryClient() {
             }
           />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="h-scroll overflow-x-auto">
             <table className="w-full min-w-[720px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line-soft bg-sunken/40">
@@ -348,7 +391,7 @@ export function DirectoryClient() {
                           <Avatar name={u.name} size="sm" color={s.avatar} />
                           <div className="min-w-0">
                             <p className="flex items-center gap-1.5 text-[13.5px] font-medium text-slate-900">
-                              <button onClick={() => router.push(`/directory/${u.id}`)} className="cursor-pointer truncate hover:text-brand-700">{u.name}</button>
+                              <button onClick={() => router.push(profilePath(u))} className="cursor-pointer truncate hover:text-brand-700">{u.name}</button>
                               {self && (
                                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-500">
                                   You
@@ -447,6 +490,31 @@ export function DirectoryClient() {
         target={ratesTarget}
         onClose={() => setRatesTarget(null)}
         canEdit={canManageBalance || canUpdateUsers}
+      />
+      {canDeleteUsers && (
+        <DeleteAccountModal target={deleteTarget} onClose={() => setDeleteTarget(null)} />
+      )}
+
+      <ConfirmModal
+        open={kycConfirm !== null}
+        onClose={() => setKycConfirm(null)}
+        title={kycConfirm?.status === "verified" ? "Verify KYC" : "Mark KYC pending"}
+        description={
+          kycConfirm
+            ? kycConfirm.status === "verified"
+              ? `Approve and verify KYC for ${kycConfirm.user.name}?`
+              : `Reset ${kycConfirm.user.name}'s KYC status back to pending?`
+            : ""
+        }
+        confirmLabel={kycConfirm?.status === "verified" ? "Confirm verify" : "Confirm"}
+        tone={kycConfirm?.status === "verified" ? "primary" : "warning"}
+        loading={kycConfirm !== null && pendingId === kycConfirm.user.id}
+        onConfirm={async () => {
+          if (!kycConfirm) return;
+          const { user: targetUser, status } = kycConfirm;
+          setKycConfirm(null);
+          await toggleKyc(targetUser, status);
+        }}
       />
     </>
   );

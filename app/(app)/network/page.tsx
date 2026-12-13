@@ -15,6 +15,7 @@ import {
 import { MoneyDrawer } from "../directory/MoneyDrawer";
 import { EditAccountDrawer } from "../directory/EditAccountDrawer";
 import { CreateAccountDrawer } from "../directory/CreateAccountDrawer";
+import { DeleteAccountModal } from "../directory/DeleteAccountModal";
 import { UserRatesModal } from "@/components/ui/UserRatesModal";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
@@ -31,7 +32,7 @@ import {
 } from "@/components/ui/primitives";
 import { Money } from "@/components/ui/preview";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
-import { cn, formatDate, roleStyle } from "@/lib/cn";
+import { cn, formatDate, profilePath, roleStyle } from "@/lib/cn";
 
 type StatusTab = "all" | "active" | "disabled";
 type SortKey = "balance" | "name" | "joined";
@@ -39,7 +40,7 @@ type SortKey = "balance" | "name" | "joined";
 export default function NetworkPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const { user, has, canCreateUsers, canUpdateUsers } = usePermissions();
+  const { user, has, canCreateUsers, canUpdateUsers, canDeleteUsers } = usePermissions();
   const canReadTxns = has("transactions:read");
   const canManageBalance = useAppSelector((st) => st.auth.permissions.includes("balance:manage"));
   const isAdmin = user?.role === "admin";
@@ -54,6 +55,7 @@ export default function NetworkPage() {
   const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
   const [editTarget, setEditTarget] = useState<User | null>(null);
   const [ratesTarget, setRatesTarget] = useState<User | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   const { data: partnersData, isLoading } = useGetUsersQuery({ role: "partner" });
@@ -168,7 +170,7 @@ export default function NetworkPage() {
   // buttons stay the obvious ones.
   const partnerMenu = (p: User): (MenuItem | "divider")[] => {
     const items: (MenuItem | "divider")[] = [
-      { label: "Profile & MFS", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${p.id}`) },
+      { label: "Profile & MFS", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(profilePath(p)) },
       { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(p) },
     ];
     if (canUpdateUsers) {
@@ -186,12 +188,21 @@ export default function NetworkPage() {
         disabled: pendingId === p.id,
       });
     }
+    if (canDeleteUsers && p.id !== user.id) {
+      if (!canUpdateUsers) items.push("divider");
+      items.push({
+        label: "Delete permanently",
+        icon: <Icon.X width={15} height={15} />,
+        tone: "danger",
+        onClick: () => setDeleteTarget(p),
+      });
+    }
     return items;
   };
 
   const rowMenu = (a: User): (MenuItem | "divider")[] => {
     const items: (MenuItem | "divider")[] = [
-      { label: "View profile & MFS", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(`/directory/${a.id}`) },
+      { label: "View profile & MFS", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(profilePath(a)) },
       { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(a) },
     ];
     if (canManageBalance) {
@@ -213,6 +224,15 @@ export default function NetworkPage() {
         tone: a.is_active ? "danger" : "default",
         onClick: () => toggleStatus(a),
         disabled: pendingId === a.id,
+      });
+    }
+    if (canDeleteUsers && a.id !== user.id) {
+      if (!canUpdateUsers) items.push("divider");
+      items.push({
+        label: "Delete permanently",
+        icon: <Icon.X width={15} height={15} />,
+        tone: "danger",
+        onClick: () => setDeleteTarget(a),
       });
     }
     return items;
@@ -357,7 +377,7 @@ export default function NetworkPage() {
                   <div className="min-w-0">
                     <div className="flex min-w-0 items-center gap-2">
                       <button
-                        onClick={() => router.push(`/directory/${current.id}`)}
+                        onClick={() => router.push(profilePath(current))}
                         className="cursor-pointer truncate text-[15px] font-semibold tracking-[-0.015em] text-slate-900 hover:text-brand-700"
                         title={current.name}
                       >
@@ -365,7 +385,7 @@ export default function NetworkPage() {
                       </button>
                       <span className="flex shrink-0 items-center gap-1.5">
                         <Badge className={cn(ps.badge, "whitespace-nowrap")} dot={ps.dot}>
-                          #{current.id}
+                          {ps.label}
                         </Badge>
                         <Badge
                           className={cn(
@@ -454,13 +474,13 @@ export default function NetworkPage() {
                   </button>
                 ))}
               </div>
-              <div className="flex flex-1 flex-wrap items-center gap-2 lg:justify-end">
-                <Select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="w-[140px]">
+              <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-1 sm:flex-wrap sm:items-center lg:justify-end">
+                <Select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="w-full sm:w-[140px]">
                   <option value="balance">Sort: Balance</option>
                   <option value="name">Sort: Name</option>
                   <option value="joined">Sort: Newest</option>
                 </Select>
-                <div className="relative flex-1 lg:w-[200px] lg:flex-none">
+                <div className="relative w-full sm:flex-1 lg:w-[200px] lg:flex-none">
                   <Icon.Search width={15} height={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     value={query}
@@ -496,7 +516,7 @@ export default function NetworkPage() {
                 }
               />
             ) : (
-              <div className="overflow-x-auto">
+              <div className="h-scroll overflow-x-auto">
                 {/* Held rides along under Balance and Joined drops out below xl,
                     so the agent name never gets scrolled out of view. */}
                 <table className="w-full min-w-[600px] border-collapse text-left">
@@ -517,7 +537,7 @@ export default function NetworkPage() {
                       return (
                         <tr key={a.id} className="transition-colors hover:bg-slate-50/70">
                           <td className="px-4 py-2">
-                            <button onClick={() => router.push(`/directory/${a.id}`)} className="flex w-full cursor-pointer items-center gap-2.5 text-left">
+                            <button onClick={() => router.push(profilePath(a))} className="flex w-full cursor-pointer items-center gap-2.5 text-left">
                               <Avatar name={a.name} size="xs" color={as.avatar} />
                               <div className="min-w-0">
                                 <p className="flex items-center gap-1.5 truncate text-[13px] font-medium text-slate-900 hover:text-brand-700">
@@ -597,6 +617,9 @@ export default function NetworkPage() {
         onClose={() => setRatesTarget(null)}
         canEdit={canManageBalance || canUpdateUsers || user.role === "partner"}
       />
+      {canDeleteUsers && (
+        <DeleteAccountModal target={deleteTarget} onClose={() => setDeleteTarget(null)} />
+      )}
     </>
   );
 }

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { toggleSidebar } from "@/store/uiSlice";
+import { toggleRail, toggleSidebar } from "@/store/uiSlice";
 import { logout } from "@/store/authSlice";
 import { findNavMatch } from "@/lib/nav";
 import { useDismiss } from "@/lib/useDismiss";
@@ -33,7 +33,7 @@ function UserMenu() {
             : "border-line bg-white hover:bg-slate-50"
         )}
       >
-        <Avatar name={user.name} size="sm" color={rs.avatar} className="h-7.5 w-7.5" />
+        <Avatar name={user.name} src={user.avatar_url} size="sm" color={rs.avatar} className="h-7.5 w-7.5" />
         <span className="hidden min-w-0 flex-col items-start leading-none sm:flex">
           <span className="max-w-[140px] truncate text-[12.5px] font-semibold text-slate-900">
             {user.name}
@@ -56,7 +56,7 @@ function UserMenu() {
           style={{ animation: "var(--animate-pop-in)" }}
         >
           <div className="flex items-center gap-3 border-b border-line-soft px-4 py-3.5">
-            <Avatar name={user.name} color={rs.avatar} />
+            <Avatar name={user.name} src={user.avatar_url} color={rs.avatar} />
             <div className="min-w-0">
               <p className="truncate text-[13.5px] font-semibold text-slate-900">
                 {user.name}
@@ -99,6 +99,7 @@ export function Topbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [query, setQuery] = useState("");
+  const collapsed = useAppSelector((s) => s.ui.sidebarCollapsed);
   const canSearch = useAppSelector(
     (s) =>
       s.auth.permissions.includes("users:read") ||
@@ -121,6 +122,22 @@ export function Topbar() {
       >
         <Icon.Menu width={18} height={18} />
       </button>
+
+      {collapsed && (
+        <button
+          onClick={() => dispatch(toggleRail())}
+          title="Expand sidebar"
+          aria-label="Expand sidebar"
+          className="hidden h-9.5 w-9.5 cursor-pointer items-center justify-center rounded-lg border border-line text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900 lg:flex"
+        >
+          <Icon.Menu width={18} height={18} />
+        </button>
+      )}
+
+      {/* Mobile page title */}
+      <span className="min-w-0 truncate text-[14px] font-semibold text-slate-900 md:hidden">
+        {current?.label ?? "Overview"}
+      </span>
 
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 md:flex">
@@ -153,7 +170,7 @@ export function Topbar() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search directory…"
             aria-label="Search directory"
-            className="h-9.5 w-[200px] rounded-lg border border-line bg-slate-50/70 pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-200 hover:border-slate-300 focus:w-[280px] focus:border-brand-500 focus:bg-white focus:shadow-ring focus:outline-none"
+            className="h-9.5 w-[150px] rounded-lg border border-line bg-slate-50/70 pl-9 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 transition-all duration-200 hover:border-slate-300 md:w-[200px] md:focus:w-[260px] focus:border-brand-500 focus:bg-white focus:shadow-ring focus:outline-none"
           />
         </form>
       )}

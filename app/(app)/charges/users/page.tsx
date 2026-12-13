@@ -30,7 +30,7 @@ import {
   Select,
   Skeleton,
 } from "@/components/ui/primitives";
-import { cn, roleStyle } from "@/lib/cn";
+import { cn, profilePath, roleStyle } from "@/lib/cn";
 
 const ROLE_FILTERS = [
   { value: "", label: "All" },
@@ -309,7 +309,7 @@ function UserChargesContent() {
 
               {selectedUser && (
                 <Link
-                  href={`/directory/${selectedUser.id}`}
+                  href={profilePath(selectedUser)}
                   className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[12.5px] font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
                 >
                   <Icon.Eye width={14} height={14} />
