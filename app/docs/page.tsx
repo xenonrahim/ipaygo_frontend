@@ -7,7 +7,7 @@ import { Icon, Logo } from "@/components/ui/Icons";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 
-type DocMode = "account" | "gateway" | "h2h" | "payouts";
+type DocMode = "account" | "gateway" | "h2h" | "payouts" | "transactions";
 type DocAction =
   | "h2h_balance"
   | "h2h_rate_limits"
@@ -18,9 +18,10 @@ type DocAction =
   | "h2h_initiate"
   | "h2h_submit"
   | "h2h_status"
+  | "h2h_withdraw"
+  | "h2h_withdraw_track"
   | "h2h_txn_list"
-  | "h2h_txn_status"
-  | "h2h_withdraw";
+  | "h2h_txn_status";
 type DocLang = "curl" | "node" | "php";
 
 interface EndpointDef {
@@ -312,7 +313,7 @@ const ENDPOINTS: EndpointDef[] = [
     mode: "payouts",
     method: "POST",
     path: "/api/h2h/withdrawals",
-    title: "H2H: Request withdrawal",
+    title: "Withdraw: Request Payout",
     summary:
       "Request an MFS payout (Personal = Send Money, Agent = Cash In). In live mode, runs auto-payout & verification; in sandbox mode, simulates a completed payout from your Sandbox Wallet.",
     params: [
@@ -347,8 +348,34 @@ const ENDPOINTS: EndpointDef[] = [
     },
   },
   {
-    id: "h2h_txn_list",
+    id: "h2h_withdraw_track",
     mode: "payouts",
+    method: "GET",
+    path: "/api/h2h/transactions/{reference}",
+    title: "Withdraw: Track Status",
+    summary:
+      "Track live payout / withdrawal status by reference (e.g. WDL-... or WDL-SANDBOX-... in sandbox).",
+    params: [],
+    response: {
+      ok: true,
+      transaction: {
+        id: 1043,
+        reference: "WDL-261213-000105",
+        kind: "withdrawal",
+        status: "completed",
+        amount: 2500,
+        charge_amount: 37.5,
+        method: "bkash",
+        mfs_type: "personal",
+        mfs_number: "01711111111",
+        review_note: "Auto-verified payout · TrxID: CJK9823410",
+        settled_at: "2026-12-13T15:30:06Z",
+      },
+    },
+  },
+  {
+    id: "h2h_txn_list",
+    mode: "transactions",
     method: "GET",
     path: "/api/h2h/transactions?limit=50",
     title: "List Merchant Transactions",
@@ -375,7 +402,7 @@ const ENDPOINTS: EndpointDef[] = [
   },
   {
     id: "h2h_txn_status",
-    mode: "payouts",
+    mode: "transactions",
     method: "GET",
     path: "/api/h2h/transactions/{reference}",
     title: "H2H: Track withdrawal / txn status",
@@ -840,7 +867,8 @@ Content-Type: application/json`}</pre>
                       { id: "account", label: "Account & Keys" },
                       { id: "gateway", label: "Payment Gateway" },
                       { id: "h2h", label: "H2H Payments" },
-                      { id: "payouts", label: "Transactions & Payouts" },
+                      { id: "payouts", label: "Withdraw & Payouts" },
+                      { id: "transactions", label: "Transactions" },
                     ] as const
                   ).map((tab) => (
                     <button

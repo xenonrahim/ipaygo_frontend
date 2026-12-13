@@ -432,7 +432,53 @@ export default function DevelopersPage() {
           ],
         },
         {
-          name: "Transactions & Payouts",
+          name: "Withdraw & Payouts",
+          item: [
+            {
+              name: "Withdraw: Request Payout",
+              request: {
+                method: "POST",
+                header: [
+                  { key: "Content-Type", value: "application/json" },
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
+                body: {
+                  mode: "raw",
+                  raw: JSON.stringify(
+                    {
+                      amount: 2500,
+                      method: "bkash",
+                      mfs_type: "personal",
+                      mfs_number: "01711111111",
+                      note: isSandbox ? "Sandbox Payout #509" : "Payout #509",
+                    },
+                    null,
+                    2
+                  ),
+                },
+                url: "{{base_url}}/h2h/withdrawals",
+                description:
+                  "Request an MFS payout (Personal = Send Money, Agent = Cash In). In Sandbox mode, simulates a completed payout from your Sandbox Wallet.",
+              },
+            },
+            {
+              name: "Withdraw: Track Status",
+              request: {
+                method: "GET",
+                header: [
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
+                url: "{{base_url}}/h2h/transactions/{{txn_reference}}",
+                description:
+                  "Track withdrawal status by reference (e.g. WDL-... or WDL-SANDBOX-...).",
+              },
+            },
+          ],
+        },
+        {
+          name: "Transactions",
           item: [
             {
               name: "List Merchant Transactions",
@@ -454,32 +500,6 @@ export default function DevelopersPage() {
                   { key: "X-API-Key", value: "{{secret_key}}" },
                 ],
                 url: "{{base_url}}/h2h/transactions/{{txn_reference}}",
-              },
-            },
-            {
-              name: "H2H: Request Withdrawal",
-              request: {
-                method: "POST",
-                header: [
-                  { key: "Content-Type", value: "application/json" },
-                  { key: "X-Public-Key", value: "{{publishable_key}}" },
-                  { key: "X-API-Key", value: "{{secret_key}}" },
-                ],
-                body: {
-                  mode: "raw",
-                  raw: JSON.stringify(
-                    {
-                      amount: 2500,
-                      method: "bkash",
-                      mfs_type: "personal",
-                      mfs_number: "01711111111",
-                      note: "Payout #509",
-                    },
-                    null,
-                    2
-                  ),
-                },
-                url: "{{base_url}}/h2h/withdrawals",
               },
             },
           ],
