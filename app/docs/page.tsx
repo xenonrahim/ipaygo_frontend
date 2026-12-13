@@ -314,7 +314,7 @@ const ENDPOINTS: EndpointDef[] = [
     path: "/api/h2h/withdrawals",
     title: "H2H: Request withdrawal",
     summary:
-      "Request an MFS payout (Personal = Send Money, Agent = Cash In). Returns immediately with status: \"processing\" while auto-payout and history verification run (or stays held if no online SIM is ready).",
+      "Request an MFS payout (Personal = Send Money, Agent = Cash In). In live mode, runs auto-payout & verification; in sandbox mode, simulates a completed payout from your Sandbox Wallet.",
     params: [
       { name: "amount", type: "number", required: true, desc: "Whole number payout amount in BDT." },
       { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
@@ -460,6 +460,19 @@ export default function PublicDevelopersPage() {
       return {
         ...raw,
         payment: { ...(raw.payment as Record<string, unknown>), test_mode: true },
+      };
+    }
+    if (activeEp.id === "h2h_withdraw" && raw && typeof raw.transaction === "object" && raw.transaction !== null) {
+      return {
+        ...raw,
+        test_mode: true,
+        transaction: {
+          ...(raw.transaction as Record<string, unknown>),
+          reference: "WDL-SANDBOX-9F8A7B6C",
+          status: "completed",
+          charge_amount: 0,
+          review_note: "Sandbox payout — simulated, no real funds moved",
+        },
       };
     }
     return activeEp.response;
@@ -619,12 +632,18 @@ $response = json_decode(curl_exec($ch), true);`;
                   {[
                     { href: "#authentication", label: "1. Authentication" },
                     { href: "#endpoints", label: "2. API Endpoints" },
+                    { href: "#endpoints", label: "· Withdraw & Payouts", mode: "payouts" as const },
                     { href: "#webhooks", label: "3. Webhooks" },
                     { href: "#errors", label: "4. Status & Errors" },
                   ].map((item) => (
                     <a
-                      key={item.href}
+                      key={item.label}
                       href={item.href}
+                      onClick={() => {
+                        if ("mode" in item && item.mode) {
+                          switchMode(item.mode);
+                        }
+                      }}
                       className="rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
                     >
                       {item.label}
@@ -645,7 +664,7 @@ $response = json_decode(curl_exec($ch), true);`;
           {/* Right Documentation Sections */}
           <div className="space-y-8 lg:col-span-9">
             {/* Integration Modes Overview */}
-            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <button
                 type="button"
                 onClick={() => switchMode("gateway")}
@@ -662,12 +681,12 @@ $response = json_decode(curl_exec($ch), true);`;
                   <Badge className="mb-2 bg-brand-50 text-brand-700 ring-brand-600/15">
                     Mode 1 · Payment Gateway
                   </Badge>
-                  <h3 className="text-[15.5px] font-semibold text-slate-900">
+                  <h3 className="text-[15px] font-semibold text-slate-900">
                     Universal Payment Gateway Page
                   </h3>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600">
+                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600">
                     Create a payment via <code className="font-mono text-slate-800">POST /api/h2h/gateway/create</code>{" "}
-                    and redirect to <code className="font-mono text-slate-800">payment_url</code> (<code className="font-mono text-slate-800">/pay/&#123;token&#125;</code>).
+                    and redirect to <code className="font-mono text-slate-800">payment_url</code>.
                   </p>
                 </Card>
               </button>
@@ -687,12 +706,37 @@ $response = json_decode(curl_exec($ch), true);`;
                   <Badge className="mb-2 bg-emerald-50 text-emerald-700 ring-emerald-600/15">
                     Mode 2 · H2H API (Custom UI)
                   </Badge>
-                  <h3 className="text-[15.5px] font-semibold text-slate-900">
+                  <h3 className="text-[15px] font-semibold text-slate-900">
                     Host-to-Host Direct JSON API
                   </h3>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600">
-                    Fetch online methods &amp; numbers via <code className="font-mono text-slate-800">GET /api/h2h/methods</code>,
-                    create payment, show <code className="font-mono text-slate-800">mfs_number</code> in your UI, and submit TrxID.
+                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600">
+                    Fetch numbers via <code className="font-mono text-slate-800">GET /api/h2h/methods</code>,
+                    initiate payment, and submit TrxID.
+                  </p>
+                </Card>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("payouts")}
+                className="text-left cursor-pointer"
+              >
+                <Card
+                  className={cn(
+                    "h-full p-5 transition-all",
+                    docMode === "payouts"
+                      ? "border-amber-300 ring-2 ring-amber-500/15"
+                      : "hover:border-slate-300"
+                  )}
+                >
+                  <Badge className="mb-2 bg-amber-50 text-amber-800 ring-amber-600/15">
+                    Mode 3 · Withdraw &amp; Payouts
+                  </Badge>
+                  <h3 className="text-[15px] font-semibold text-slate-900">
+                    MFS Payouts &amp; Withdrawals
+                  </h3>
+                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600">
+                    Request MFS payouts via <code className="font-mono text-slate-800">POST /api/h2h/withdrawals</code>{" "}
+                    and track status.
                   </p>
                 </Card>
               </button>
