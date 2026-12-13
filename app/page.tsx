@@ -104,15 +104,7 @@ export default function WelcomePage() {
               <Badge className="bg-brand-50 text-brand-700 ring-brand-600/15" dot="bg-brand-600">
                 MFS Payment Gateway &amp; Ledger Console
               </Badge>
-              {healthLoading ? (
-                <Badge className="bg-slate-100 text-slate-600 ring-slate-300" dot="bg-slate-400">
-                  Checking backend...
-                </Badge>
-              ) : isConnected ? (
-                <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-600/20" dot="bg-emerald-500">
-                  Backend Connected
-                </Badge>
-              ) : (
+              {isDisconnected && (
                 <Badge className="bg-rose-50 text-rose-700 ring-rose-600/20" dot="bg-rose-500">
                   Not Connected
                 </Badge>
