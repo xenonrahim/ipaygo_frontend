@@ -425,7 +425,7 @@ export default function DevelopersPage() {
               },
             },
             {
-              name: "H2H: Submit TrxID",
+              name: "H2H: Update Payment",
               request: {
                 method: "POST",
                 header: [
@@ -446,7 +446,9 @@ export default function DevelopersPage() {
                     2
                   ),
                 },
-                url: "{{base_url}}/h2h/payments/submit",
+                url: "{{base_url}}/h2h/payments/update",
+                description:
+                  "Update trx_id, amount, and/or from_number on a non-completed payment session and re-run verification.",
               },
             },
             {

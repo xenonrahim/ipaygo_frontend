@@ -253,10 +253,10 @@ const ENDPOINTS: EndpointDef[] = [
     id: "h2h_submit",
     mode: "h2h",
     method: "POST",
-    path: "/api/h2h/payments/submit",
-    title: "H2H: Submit TrxID",
+    path: "/api/h2h/payments/update",
+    title: "H2H: Update payment",
     summary:
-      "Host-to-Host: Submit or update the customer's TrxID (and optionally amount / from_number) under the session token while the payment is not yet completed.",
+      "Update trx_id, amount, and/or from_number under the session token while the payment is not yet completed (re-triggers verification; /api/h2h/payments/submit is also supported).",
     params: [
       { name: "token", type: "string", required: false, desc: "Payment token from initiate (required if reference is omitted)." },
       { name: "reference", type: "string", required: false, desc: "Payment reference (alternative to token)." },
