@@ -1076,6 +1076,22 @@ Content-Type: application/json`}</pre>
                 <div className="h-scroll mt-4 overflow-x-auto rounded-xl bg-slate-900 p-4 text-[12px] leading-relaxed text-emerald-300">
                   <pre className="font-mono whitespace-pre">{WEBHOOK_SAMPLE}</pre>
                 </div>
+                <div className="mt-4 rounded-xl border border-line bg-sunken/40 p-4">
+                  <p className="text-[12.5px] font-semibold text-slate-800">
+                    Verify Webhook Signature (<code className="font-mono text-brand-700">X-Webhook-Signature</code>)
+                  </p>
+                  <p className="mt-1 text-[12px] text-slate-600">
+                    Every webhook includes <code className="font-mono">X-Webhook-Signature: sha256=...</code> computed
+                    over the raw JSON body using your endpoint&apos;s Webhook Secret. Always verify it with a
+                    constant-time comparison:
+                  </p>
+                  <div className="h-scroll mt-3 overflow-x-auto rounded-xl bg-slate-900 p-3.5 text-[11.5px] leading-relaxed text-slate-100">
+                    <pre className="font-mono whitespace-pre">{`// Node.js (Express / Next.js)
+import crypto from "crypto";
+const expected = "sha256=" + crypto.createHmac("sha256", WEBHOOK_SECRET).update(rawBody).digest("hex");
+const valid = crypto.timingSafeEqual(Buffer.from(req.headers["x-webhook-signature"]), Buffer.from(expected));`}</pre>
+                  </div>
+                </div>
               </Card>
             </section>
 

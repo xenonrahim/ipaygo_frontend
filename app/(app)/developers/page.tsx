@@ -229,6 +229,35 @@ export default function DevelopersPage() {
     const sandboxPubKey = cfg.keys.find((k) => k.mode === "sandbox" && k.keyType === "publishable")?.value ?? "";
     const sandboxSecKey = cfg.keys.find((k) => k.mode === "sandbox" && k.keyType === "secret")?.value ?? "";
     const isSandbox = cfg.mode === "sandbox";
+    const savePaymentVarsEvent = [
+      {
+        listen: "test",
+        script: {
+          type: "text/javascript",
+          exec: [
+            "if (pm.response.code >= 200 && pm.response.code < 300) {",
+            "  const j = pm.response.json();",
+            "  if (j?.payment?.token) pm.collectionVariables.set('payment_token', j.payment.token);",
+            "  if (j?.payment?.reference) pm.collectionVariables.set('txn_reference', j.payment.reference);",
+            "}",
+          ],
+        },
+      },
+    ];
+    const saveWithdrawVarsEvent = [
+      {
+        listen: "test",
+        script: {
+          type: "text/javascript",
+          exec: [
+            "if (pm.response.code >= 200 && pm.response.code < 300) {",
+            "  const j = pm.response.json();",
+            "  if (j?.transaction?.reference) pm.collectionVariables.set('txn_reference', j.transaction.reference);",
+            "}",
+          ],
+        },
+      },
+    ];
     const primaryWh = cfg.webhooks[0];
     const collection = {
       info: {
@@ -284,6 +313,7 @@ export default function DevelopersPage() {
           item: [
             {
               name: "Payment Gateway: Create (All Methods)",
+              event: savePaymentVarsEvent,
               request: {
                 method: "POST",
                 header: [
@@ -310,6 +340,7 @@ export default function DevelopersPage() {
             },
             {
               name: "Payment Gateway: Create (Direct Method)",
+              event: savePaymentVarsEvent,
               request: {
                 method: "POST",
                 header: [
@@ -366,6 +397,7 @@ export default function DevelopersPage() {
             },
             {
               name: "H2H: Initiate Payment",
+              event: savePaymentVarsEvent,
               request: {
                 method: "POST",
                 header: [
@@ -436,6 +468,7 @@ export default function DevelopersPage() {
           item: [
             {
               name: "Withdraw: Request Payout",
+              event: saveWithdrawVarsEvent,
               request: {
                 method: "POST",
                 header: [
