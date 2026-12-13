@@ -16,12 +16,18 @@ import {
   Select,
 } from "@/components/ui/primitives";
 
+function makeUniqueRef() {
+  const rand = Math.random().toString(36).slice(2, 7).toUpperCase();
+  return `REF-${Date.now().toString().slice(-6)}-${rand}`;
+}
+
 export default function DemoPaymentPage() {
   const { token, hydrated } = useAppSelector((s) => s.auth);
 
   const [demoAmount, setDemoAmount] = useState("1100");
   const [demoMethod, setDemoMethod] = useState<MFSProvider>("bkash");
-  const [demoType, setDemoType] = useState<MFSType>("p2a");
+  const [demoType, setDemoType] = useState<MFSType>("agent");
+  const [demoReference, setDemoReference] = useState(() => makeUniqueRef());
   const [demoNote, setDemoNote] = useState("Public Demo Checkout");
   const [demoErr, setDemoErr] = useState<string | null>(null);
   const [demoIframePath, setDemoIframePath] = useState<string | null>(null);
@@ -38,6 +44,7 @@ export default function DemoPaymentPage() {
     amount: Number(demoAmount) || 0,
     method: demoMethod,
     mfs_type: demoType,
+    reference: demoReference.trim(),
     note: demoNote.trim() || "Public Demo Checkout",
     redirect_url: "/demo",
   };
@@ -55,6 +62,10 @@ export default function DemoPaymentPage() {
     const amt = Number(demoAmount);
     if (!demoAmount.trim() || !Number.isInteger(amt) || amt < 1) {
       setDemoErr("Enter a valid whole number amount (no decimals).");
+      return;
+    }
+    if (!demoReference.trim()) {
+      setDemoErr("Unique reference number is required.");
       return;
     }
     setDemoIframePath(null);
@@ -209,12 +220,33 @@ export default function DemoPaymentPage() {
                     value={demoType}
                     onChange={(e) => setDemoType(e.target.value as MFSType)}
                   >
-                    <option value="p2p">Personal</option>
-                    <option value="p2c">Merchant</option>
-                    <option value="p2a">Agent</option>
+                    <option value="personal">Personal</option>
+                    <option value="merchant">Merchant</option>
+                    <option value="agent">Agent</option>
                   </Select>
                 </Field>
               </div>
+
+              <Field label="Unique Reference Number" required>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={demoReference}
+                    onChange={(e) => setDemoReference(e.target.value)}
+                    placeholder="REF-123456-ABCDE"
+                    className="font-mono"
+                    required
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setDemoReference(makeUniqueRef())}
+                    className="shrink-0"
+                  >
+                    Generate
+                  </Button>
+                </div>
+              </Field>
 
               <Field label="Order / Reference Note" hint="optional">
                 <Input

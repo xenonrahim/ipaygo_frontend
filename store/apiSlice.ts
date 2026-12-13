@@ -105,28 +105,28 @@ export interface Notice {
 export type TxnKind = "deposit" | "withdrawal" | "adjustment" | "transfer" | "reversal";
 export type TxnStatus = "draft" | "pending" | "processing" | "completed" | "failed" | "cancelled" | "reversed";
 export type MFSProvider = "bkash" | "nagad" | "rocket";
-export type MFSType = "p2p" | "p2c" | "p2a";
+export type MFSType = "personal" | "merchant" | "agent";
 
 export interface MFSProviderSetting {
   code: string;
   name: string;
   logo_url: string;
   is_active: boolean;
-  p2p_enabled: boolean;
-  p2c_enabled: boolean;
-  p2a_enabled: boolean;
+  personal_enabled: boolean;
+  merchant_enabled: boolean;
+  agent_enabled: boolean;
   min_amount: number;
   max_amount: number;
   daily_limit: number;
-  p2p_min_amount: number;
-  p2p_max_amount: number;
-  p2p_daily_limit: number;
-  p2c_min_amount: number;
-  p2c_max_amount: number;
-  p2c_daily_limit: number;
-  p2a_min_amount: number;
-  p2a_max_amount: number;
-  p2a_daily_limit: number;
+  personal_min_amount: number;
+  personal_max_amount: number;
+  personal_daily_limit: number;
+  merchant_min_amount: number;
+  merchant_max_amount: number;
+  merchant_daily_limit: number;
+  agent_min_amount: number;
+  agent_max_amount: number;
+  agent_daily_limit: number;
   updated_at: string;
 }
 
@@ -174,6 +174,8 @@ export interface AggregatorConfig {
   api_key: string;
   api_secret: string;
   webhook_secret: string;
+  webhook_url?: string;
+  webhook_events?: string[];
   channels: MFSProvider[];
   priority: "primary" | "backup" | "standby";
   active: boolean;
@@ -197,6 +199,20 @@ export interface TestAggregatorResponse {
   duration_ms: number;
   curl?: string;
   response: unknown;
+}
+
+export interface UpstreamWebhookLog {
+  id: number;
+  aggregator_code: string;
+  event: string;
+  signature_valid: boolean;
+  trxid: string;
+  order_id: string;
+  msisdn: string;
+  amount: number;
+  source_ip: string;
+  payload: string;
+  created_at: string;
 }
 
 export interface UpstreamErrorLog {
@@ -276,6 +292,84 @@ export interface DeveloperConfigPayload {
     error?: string;
     at: string;
   }[];
+}
+
+export interface MFSBalanceResponse {
+  success: boolean;
+  balance: number;
+  bank: string;
+  member_id: string;
+  sim_number: string;
+  sim_type: string;
+  ready: boolean;
+  time: string;
+}
+
+export interface MFSStatusResponse {
+  success: boolean;
+  active: boolean;
+  ready: boolean;
+  service: string;
+  bank: string;
+  member_id: string;
+  sim_number: string;
+  sim_type: string;
+  time: string;
+}
+
+export interface MFSHistoryItem {
+  id: number;
+  operator: string;
+  account_type: string;
+  msisdn: string;
+  txn_id: string;
+  direction: string;
+  txn_type: string;
+  amount: number;
+  fee: number;
+  counterparty: string;
+  balance_after: number;
+  source: string;
+  created_at: number;
+}
+
+export interface MFSHistoryResponse {
+  success: boolean;
+  bank: string;
+  count: number;
+  history: MFSHistoryItem[];
+  member_id: string;
+  sim_number: string;
+  sim_type: string;
+}
+
+export interface MFSTransferPayload {
+  id: number;
+  order_id?: string;
+  amount: number;
+  receiver: string;
+  reference?: string;
+}
+
+export interface MFSCashOutPayload {
+  id: number;
+  amount: number;
+  receiver: string;
+}
+
+export interface MFSTransferResponse {
+  success: boolean;
+  bank: string;
+  sim_type: string;
+  sim_number: string;
+  receiver: string;
+  amount: number;
+  trxid: string;
+  balance: number;
+  time: string;
+  fee: number;
+  commission: number;
+  order_id?: string;
 }
 
 export interface MFSLookupResult {
@@ -835,21 +929,21 @@ export const apiSlice = createApi({
         name: string;
         logo_url: string;
         is_active: boolean;
-        p2p_enabled?: boolean;
-        p2c_enabled?: boolean;
-        p2a_enabled?: boolean;
+        personal_enabled?: boolean;
+        merchant_enabled?: boolean;
+        agent_enabled?: boolean;
         min_amount?: number;
         max_amount?: number;
         daily_limit?: number;
-        p2p_min_amount?: number;
-        p2p_max_amount?: number;
-        p2p_daily_limit?: number;
-        p2c_min_amount?: number;
-        p2c_max_amount?: number;
-        p2c_daily_limit?: number;
-        p2a_min_amount?: number;
-        p2a_max_amount?: number;
-        p2a_daily_limit?: number;
+        personal_min_amount?: number;
+        personal_max_amount?: number;
+        personal_daily_limit?: number;
+        merchant_min_amount?: number;
+        merchant_max_amount?: number;
+        merchant_daily_limit?: number;
+        agent_min_amount?: number;
+        agent_max_amount?: number;
+        agent_daily_limit?: number;
       }
     >({
       query: ({ code, ...body }) => ({
@@ -881,15 +975,15 @@ export const apiSlice = createApi({
         min_amount?: number;
         max_amount?: number;
         daily_limit?: number;
-        p2p_min_amount?: number;
-        p2p_max_amount?: number;
-        p2p_daily_limit?: number;
-        p2c_min_amount?: number;
-        p2c_max_amount?: number;
-        p2c_daily_limit?: number;
-        p2a_min_amount?: number;
-        p2a_max_amount?: number;
-        p2a_daily_limit?: number;
+        personal_min_amount?: number;
+        personal_max_amount?: number;
+        personal_daily_limit?: number;
+        merchant_min_amount?: number;
+        merchant_max_amount?: number;
+        merchant_daily_limit?: number;
+        agent_min_amount?: number;
+        agent_max_amount?: number;
+        agent_daily_limit?: number;
       }
     >({
       query: ({ userId, ...body }) => ({
@@ -930,6 +1024,45 @@ export const apiSlice = createApi({
     }),
     lookupMFS: builder.query<MFSLookupResult, string>({
       query: (number) => `/api/mfs/lookup?number=${encodeURIComponent(number)}`,
+    }),
+    checkMFSBalance: builder.mutation<MFSBalanceResponse, number>({
+      query: (id) => ({
+        url: `/api/mfs/${id}/balance`,
+        method: "GET",
+      }),
+    }),
+    checkMFSStatus: builder.mutation<MFSStatusResponse, number>({
+      query: (id) => ({
+        url: `/api/mfs/${id}/status`,
+        method: "GET",
+      }),
+    }),
+    getMFSHistory: builder.mutation<
+      MFSHistoryResponse,
+      { id: number; limit?: number; trxid?: string }
+    >({
+      query: ({ id, limit = 20, trxid }) => {
+        const qs = new URLSearchParams({ limit: String(limit) });
+        if (trxid?.trim()) qs.set("trxid", trxid.trim());
+        return {
+          url: `/api/mfs/${id}/history?${qs.toString()}`,
+          method: "GET",
+        };
+      },
+    }),
+    transferMFS: builder.mutation<MFSTransferResponse, MFSTransferPayload>({
+      query: ({ id, ...body }) => ({
+        url: `/api/mfs/${id}/transfer`,
+        method: "POST",
+        body,
+      }),
+    }),
+    cashOutMFS: builder.mutation<MFSTransferResponse, MFSCashOutPayload>({
+      query: ({ id, ...body }) => ({
+        url: `/api/mfs/${id}/cash-out`,
+        method: "POST",
+        body,
+      }),
     }),
     impersonate: builder.mutation<LoginResponse, number>({
       query: (id) => ({
@@ -1241,6 +1374,28 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Gateway"],
     }),
+    configureAggregatorWebhook: builder.mutation<
+      { ok: boolean; aggregator: AggregatorConfig; response: unknown },
+      { id: number; webhook_url: string; webhook_events: string[] }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/gateway/aggregators/${id}/webhook`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Gateway"],
+    }),
+    getUpstreamWebhookLogs: builder.query<{ logs: UpstreamWebhookLog[] }, void>({
+      query: () => "/api/gateway/webhook-logs",
+      providesTags: ["Gateway"],
+    }),
+    clearUpstreamWebhookLogs: builder.mutation<{ ok: boolean }, void>({
+      query: () => ({
+        url: "/api/gateway/webhook-logs",
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Gateway"],
+    }),
     getDeveloperConfig: builder.query<{ config: DeveloperConfigPayload }, void>({
       query: () => "/api/developers/config",
       providesTags: ["Developer"],
@@ -1425,6 +1580,11 @@ export const {
   useToggleMFSMutation,
   useUpdateMFSLimitsMutation,
   useDeleteMFSMutation,
+  useCheckMFSBalanceMutation,
+  useCheckMFSStatusMutation,
+  useGetMFSHistoryMutation,
+  useTransferMFSMutation,
+  useCashOutMFSMutation,
   useLazyLookupMFSQuery,
   useRequestDepositMutation,
   useRequestWithdrawalMutation,
@@ -1469,6 +1629,9 @@ export const {
   useGetUpstreamErrorLogsQuery,
   useDeleteUpstreamErrorLogMutation,
   useClearUpstreamErrorLogsMutation,
+  useConfigureAggregatorWebhookMutation,
+  useGetUpstreamWebhookLogsQuery,
+  useClearUpstreamWebhookLogsMutation,
   useGetDeveloperConfigQuery,
   useSaveDeveloperConfigMutation,
   useTestWebhookMutation,

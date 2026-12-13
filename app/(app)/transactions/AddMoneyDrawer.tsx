@@ -24,7 +24,7 @@ export function AddMoneyDrawer({ open, onClose }: { open: boolean; onClose: () =
 
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("bkash");
-  const [mfsType, setMfsType] = useState<MFSType>("p2p");
+  const [mfsType, setMfsType] = useState<MFSType>("personal");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -34,7 +34,7 @@ export function AddMoneyDrawer({ open, onClose }: { open: boolean; onClose: () =
     if (open) {
       setAmount("");
       setMethod("bkash");
-      setMfsType("p2p");
+      setMfsType("personal");
       setNote("");
       setError(null);
     }
@@ -119,9 +119,9 @@ export function AddMoneyDrawer({ open, onClose }: { open: boolean; onClose: () =
           </Field>
           <Field label="Channel Type" required>
             <Select value={mfsType} onChange={(e) => setMfsType(e.target.value as MFSType)}>
-              <option value="p2p">Personal</option>
-              <option value="p2c">Merchant</option>
-              <option value="p2a">Agent</option>
+              <option value="personal">Personal</option>
+              <option value="merchant">Merchant</option>
+              <option value="agent">Agent</option>
             </Select>
           </Field>
         </div>

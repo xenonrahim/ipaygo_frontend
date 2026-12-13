@@ -36,7 +36,7 @@ export function UserChargesCard({
   const [wdComm, setWdComm] = useState(String(account.withdraw_commission_pct ?? 0));
 
   const [provider, setProvider] = useState<MFSProvider>("bkash");
-  const [mfsType, setMfsType] = useState<MFSType>("p2p");
+  const [mfsType, setMfsType] = useState<MFSType>("personal");
   const [mDepCharge, setMDepCharge] = useState("0");
   const [mWdCharge, setMWdCharge] = useState("0");
   const [mDepComm, setMDepComm] = useState("0");
@@ -132,9 +132,9 @@ export function UserChargesCard({
           <div>
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Type</label>
             <Select value={mfsType} onChange={(e) => setMfsType(e.target.value as MFSType)}>
-              <option value="p2p">Personal</option>
-              <option value="p2c">Merchant</option>
-              <option value="p2a">Agent</option>
+              <option value="personal">Personal</option>
+              <option value="merchant">Merchant</option>
+              <option value="agent">Agent</option>
             </Select>
           </div>
           <div>

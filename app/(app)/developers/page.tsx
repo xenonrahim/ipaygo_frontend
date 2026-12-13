@@ -266,7 +266,7 @@ export default function DevelopersPage() {
                     {
                       amount: 500,
                       method: "bkash",
-                      mfs_type: "p2p",
+                      mfs_type: "personal",
                       note: "Order #1001",
                       redirect_url: "https://yoursite.com/payment/success",
                     },
@@ -307,7 +307,7 @@ export default function DevelopersPage() {
                 ],
                 body: {
                   mode: "raw",
-                  raw: JSON.stringify({ amount: 1000, method: "bkash", mfs_type: "p2p", note: "Top-up" }, null, 2),
+                  raw: JSON.stringify({ amount: 1000, method: "bkash", mfs_type: "personal", note: "Top-up" }, null, 2),
                 },
                 url: "{{base_url}}/users/{{merchant_id}}/deposit",
               },
@@ -322,7 +322,7 @@ export default function DevelopersPage() {
                 ],
                 body: {
                   mode: "raw",
-                  raw: JSON.stringify({ amount: 500, method: "bkash", mfs_type: "p2p", note: "Settlement" }, null, 2),
+                  raw: JSON.stringify({ amount: 500, method: "bkash", mfs_type: "personal", note: "Settlement" }, null, 2),
                 },
                 url: "{{base_url}}/users/{{merchant_id}}/withdraw",
               },

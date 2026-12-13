@@ -50,7 +50,7 @@ export default function MyChargesPage() {
   const [providerF, setProviderF] = useState<ProviderFilter>("");
   const [calcKind, setCalcKind] = useState<"deposit" | "withdrawal">("deposit");
   const [calcProvider, setCalcProvider] = useState<MFSProvider>("bkash");
-  const [calcType, setCalcType] = useState<MFSType>("p2p");
+  const [calcType, setCalcType] = useState<MFSType>("personal");
   const [calcAmount, setCalcAmount] = useState("1000");
 
   const charges = useMemo(() => chargesData?.charges ?? [], [chargesData]);
@@ -280,9 +280,9 @@ export default function MyChargesPage() {
                   value={calcType}
                   onChange={(e) => setCalcType(e.target.value as MFSType)}
                 >
-                  <option value="p2p">Personal</option>
-                  <option value="p2c">Merchant</option>
-                  <option value="p2a">Agent</option>
+                  <option value="personal">Personal</option>
+                  <option value="merchant">Merchant</option>
+                  <option value="agent">Agent</option>
                 </Select>
               </Field>
             </div>

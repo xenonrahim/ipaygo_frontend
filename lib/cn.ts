@@ -134,12 +134,12 @@ export function describePermission(name: string) {
 }
 
 const MFS_TYPE_LABELS: Record<string, string> = {
-  p2p: "Personal",
-  p2c: "Merchant",
-  p2a: "Agent",
+  personal: "Personal",
+  merchant: "Merchant",
+  agent: "Agent",
 };
 
-/** Maps MFS channel type code (p2p/p2c/p2a) to full label (Personal/Merchant/Agent). */
+/** Maps MFS channel type code (personal/merchant/agent) to full label (Personal/Merchant/Agent). */
 export function mfsTypeLabel(type?: string | null): string {
   if (!type) return "Personal";
   return MFS_TYPE_LABELS[type.toLowerCase()] ?? type;

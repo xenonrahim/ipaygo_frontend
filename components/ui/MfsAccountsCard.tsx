@@ -51,9 +51,9 @@ export const MFS_PROVIDER_STYLE: Record<
 };
 
 export const MFS_TYPE_LABEL: Record<MFSType, string> = {
-  p2p: "Personal",
-  p2c: "Merchant",
-  p2a: "Agent",
+  personal: "Personal",
+  merchant: "Merchant",
+  agent: "Agent",
 };
 
 export function MfsAccountsCard({
@@ -75,7 +75,7 @@ export function MfsAccountsCard({
   const [deleteMFS] = useDeleteMFSMutation();
 
   const [provider, setProvider] = useState<MFSProvider>("bkash");
-  const [accountType, setAccountType] = useState<MFSType>("p2p");
+  const [accountType, setAccountType] = useState<MFSType>("personal");
   const [number, setNumber] = useState("");
   const [label, setLabel] = useState("");
   const [addOpen, setAddOpen] = useState(false);
@@ -408,9 +408,9 @@ export function MfsAccountsCard({
               value={accountType}
               onChange={(e) => setAccountType(e.target.value as MFSType)}
             >
-              <option value="p2p">Personal</option>
-              <option value="p2c">Merchant</option>
-              <option value="p2a">Agent</option>
+              <option value="personal">Personal</option>
+              <option value="merchant">Merchant</option>
+              <option value="agent">Agent</option>
             </Select>
           </Field>
 

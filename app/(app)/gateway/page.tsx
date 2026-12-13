@@ -4,12 +4,16 @@ import { useState } from "react";
 import { useAppDispatch, usePermissions } from "@/store/hooks";
 import { pushToast } from "@/store/uiSlice";
 import {
+  API_BASE_URL,
   useClearUpstreamErrorLogsMutation,
+  useClearUpstreamWebhookLogsMutation,
+  useConfigureAggregatorWebhookMutation,
   useCreateAggregatorMutation,
   useDeleteAggregatorMutation,
   useDeleteUpstreamErrorLogMutation,
   useGetGatewayStateQuery,
   useGetUpstreamErrorLogsQuery,
+  useGetUpstreamWebhookLogsQuery,
   useSaveGatewayRoutingMutation,
   useTestAggregatorMutation,
   useUpdateAggregatorMutation,
@@ -122,6 +126,16 @@ function buildHtmlPreviewDoc(html: string, url: string): string {
   }
 }
 
+const WEBHOOK_EVENTS = [
+  { id: "txn_success", label: "txn_success", desc: "Transaction success" },
+  { id: "txn_failed", label: "txn_failed", desc: "Transaction failed" },
+  { id: "sim_created", label: "sim_created", desc: "SIM created" },
+  { id: "sim_activated", label: "sim_activated", desc: "SIM activated" },
+  { id: "sim_deactivated", label: "sim_deactivated", desc: "SIM deactivated" },
+  { id: "sim_deleted", label: "sim_deleted", desc: "SIM deleted" },
+  { id: "status_update", label: "status_update", desc: "Status / balance update" },
+] as const;
+
 export default function GatewayPage() {
   const dispatch = useAppDispatch();
   const { user } = usePermissions();
@@ -141,6 +155,21 @@ export default function GatewayPage() {
   const [deleteErrorLog] = useDeleteUpstreamErrorLogMutation();
   const [clearErrorLogs, { isLoading: clearingErrorLogs }] = useClearUpstreamErrorLogsMutation();
   const [expandedLogId, setExpandedLogId] = useState<number | null>(null);
+
+  const {
+    data: webhookLogsData,
+    isFetching: loadingWebhookLogs,
+    refetch: refetchWebhookLogs,
+  } = useGetUpstreamWebhookLogsQuery(undefined, { skip: !isAdmin });
+  const [clearWebhookLogs, { isLoading: clearingWebhookLogs }] =
+    useClearUpstreamWebhookLogsMutation();
+  const [configureWebhook, { isLoading: savingWebhook }] =
+    useConfigureAggregatorWebhookMutation();
+  const [webhookTarget, setWebhookTarget] = useState<AggregatorConfig | null>(null);
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [webhookEvents, setWebhookEvents] = useState<string[]>(["txn_success"]);
+  const [webhookErr, setWebhookErr] = useState<string | null>(null);
+  const [expandedWebhookId, setExpandedWebhookId] = useState<number | null>(null);
 
   // Drawer state (Add / Edit)
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -641,6 +670,23 @@ export default function GatewayPage() {
                           >
                             Test
                           </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setWebhookTarget(agg);
+                              setWebhookUrl(
+                                agg.webhook_url ||
+                                  `${API_BASE_URL.replace(/\/$/, "")}/api/gateway/webhook/${agg.code}`
+                              );
+                              setWebhookEvents(
+                                agg.webhook_events?.length ? agg.webhook_events : ["txn_success"]
+                              );
+                              setWebhookErr(null);
+                            }}
+                          >
+                            Webhook
+                          </Button>
                           {agg.priority !== "primary" && (
                             <Button
                               size="sm"
@@ -791,6 +837,222 @@ export default function GatewayPage() {
           </div>
         )}
       </Card>
+
+      {/* Incoming Webhook Callbacks */}
+      <Card className="mt-6">
+        <CardHeader
+          title="Incoming Webhook Callbacks"
+          subtitle="Live event callbacks received from upstream aggregators at /api/gateway/webhook/:code (verified with X-Signature HMAC-SHA256)."
+          action={
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={loadingWebhookLogs}
+                onClick={() => refetchWebhookLogs()}
+              >
+                Refresh
+              </Button>
+              {(webhookLogsData?.logs?.length ?? 0) > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                  loading={clearingWebhookLogs}
+                  onClick={async () => {
+                    await clearWebhookLogs().unwrap();
+                    setExpandedWebhookId(null);
+                    dispatch(pushToast({ tone: "info", title: "Webhook logs cleared" }));
+                  }}
+                >
+                  Clear all
+                </Button>
+              )}
+            </div>
+          }
+        />
+        {(webhookLogsData?.logs?.length ?? 0) === 0 ? (
+          <div className="px-4 py-8 text-center text-[12.5px] text-slate-400">
+            No incoming aggregator webhooks recorded yet. Click Webhook on an aggregator to register your callback URL.
+          </div>
+        ) : (
+          <div className="divide-y divide-line-soft">
+            {webhookLogsData!.logs.map((w) => {
+              const expanded = expandedWebhookId === w.id;
+              return (
+                <div key={w.id} className="px-4 py-3 text-[12.5px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        className={
+                          w.signature_valid
+                            ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20"
+                            : "bg-amber-50 text-amber-700 ring-amber-600/20"
+                        }
+                      >
+                        {w.signature_valid ? "HMAC Valid" : "Unverified"}
+                      </Badge>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                        {w.event || "unknown"}
+                      </span>
+                      {w.aggregator_code && (
+                        <span className="font-mono text-[11px] text-slate-500">
+                          [{w.aggregator_code}]
+                        </span>
+                      )}
+                      {w.trxid && (
+                        <span className="font-mono text-[11.5px] text-slate-800">
+                          TrxID: {w.trxid}
+                        </span>
+                      )}
+                      {w.order_id && (
+                        <span className="font-mono text-[11.5px] text-slate-600">
+                          Order: {w.order_id}
+                        </span>
+                      )}
+                      {w.msisdn && (
+                        <span className="font-mono text-[11.5px] text-slate-600">
+                          SIM: {w.msisdn}
+                        </span>
+                      )}
+                      {w.amount > 0 && (
+                        <span className="font-mono font-semibold text-slate-900">
+                          ৳{Number(w.amount).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-slate-400">
+                        {new Date(w.created_at).toLocaleString()}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setExpandedWebhookId(expanded ? null : w.id)}
+                      >
+                        {expanded ? "Hide" : "Payload"}
+                      </Button>
+                    </div>
+                  </div>
+                  {expanded && (
+                    <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-slate-950 p-3 font-mono text-[11.5px] text-emerald-300">
+                      {w.payload}
+                    </pre>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* Configure Aggregator Webhook Modal */}
+      <Modal
+        open={webhookTarget !== null}
+        onClose={() => setWebhookTarget(null)}
+        title={webhookTarget ? `Configure Webhook · ${webhookTarget.name}` : "Configure Webhook"}
+        subtitle="Syncs webhook_url and webhook_events to the upstream aggregator via POST /api/user/webhook."
+        maxWidth="max-w-lg"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!webhookTarget) return;
+            setWebhookErr(null);
+            try {
+              await configureWebhook({
+                id: webhookTarget.id,
+                webhook_url: webhookUrl.trim(),
+                webhook_events: webhookEvents.length ? webhookEvents : ["txn_success"],
+              }).unwrap();
+              dispatch(
+                pushToast({
+                  tone: "success",
+                  title: webhookUrl.trim() ? "Webhook configured on aggregator" : "Webhook disabled",
+                  body: webhookTarget.name,
+                })
+              );
+              setWebhookTarget(null);
+            } catch (err: unknown) {
+              const er = err as { data?: { error?: string } };
+              setWebhookErr(er?.data?.error ?? "Failed to configure webhook on upstream aggregator.");
+            }
+          }}
+          className="space-y-4"
+        >
+          <Field
+            label="Callback Webhook URL"
+            hint="Leave empty to disable webhook. Must be publicly reachable from the aggregator."
+          >
+            <Input
+              value={webhookUrl}
+              onChange={(e) => setWebhookUrl(e.target.value)}
+              placeholder="https://your-server.com/api/gateway/webhook/ap12"
+              className="font-mono text-[12.5px]"
+            />
+          </Field>
+
+          <div>
+            <p className="mb-2 text-[12.5px] font-semibold text-slate-800">
+              Subscribed Events
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {WEBHOOK_EVENTS.map((ev) => {
+                const checked = webhookEvents.includes(ev.id);
+                return (
+                  <label
+                    key={ev.id}
+                    className={cn(
+                      "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-[12px] transition",
+                      checked
+                        ? "border-brand-500 bg-brand-50/50 text-slate-900"
+                        : "border-line bg-white text-slate-600 hover:border-slate-300"
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setWebhookEvents((prev) =>
+                          prev.includes(ev.id)
+                            ? prev.filter((x) => x !== ev.id)
+                            : [...prev, ev.id]
+                        )
+                      }
+                      className="mt-0.5 accent-brand-600"
+                    />
+                    <div>
+                      <span className="block font-mono font-semibold">{ev.label}</span>
+                      <span className="text-[11px] text-slate-400">{ev.desc}</span>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <p className="rounded-lg border border-line bg-slate-50 px-3 py-2 text-[11.5px] text-slate-500">
+            Incoming callbacks are verified with{" "}
+            <code className="font-mono text-slate-700">X-Signature: sha256=&lt;hex&gt;</code>{" "}
+            using this aggregator&apos;s stored <code className="font-mono text-slate-700">access_key</code>.
+          </p>
+
+          {webhookErr && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] font-medium text-rose-700">
+              {webhookErr}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="secondary" onClick={() => setWebhookTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={savingWebhook}>
+              Save &amp; Sync to Aggregator
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Connect / Edit Aggregator Drawer */}
       <Drawer

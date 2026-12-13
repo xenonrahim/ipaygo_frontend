@@ -37,7 +37,7 @@ const ENDPOINTS: {
     params: [
       { name: "amount", type: "number", required: true, desc: "Payment amount in BDT (must be > 0)." },
       { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
-      { name: "mfs_type", type: "string", required: false, desc: "Channel type: p2p, p2c, or p2a." },
+      { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent." },
       { name: "mfs_number", type: "string", required: false, desc: "Customer or cash-point mobile number." },
       { name: "note", type: "string", required: false, desc: "Order reference or customer note." },
       { name: "draft", type: "boolean", required: false, desc: "If true, parks payment as draft without queuing." },
@@ -45,7 +45,7 @@ const ENDPOINTS: {
     body: {
       amount: 1100,
       method: "bkash",
-      mfs_type: "p2a",
+      mfs_type: "agent",
       mfs_number: "01700000000",
       note: "INV-2026-001 · John Doe",
       draft: false,
@@ -59,7 +59,7 @@ const ENDPOINTS: {
         status: "pending",
         amount: 1100,
         method: "bkash",
-        mfs_type: "p2a",
+        mfs_type: "agent",
         charge_amount: 16.5,
         created_at: "2026-12-12T14:30:00Z",
       },
@@ -95,14 +95,14 @@ const ENDPOINTS: {
     params: [
       { name: "amount", type: "number", required: true, desc: "Payout amount in BDT." },
       { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
-      { name: "mfs_type", type: "string", required: false, desc: "Channel type: p2p, p2c, or p2a." },
+      { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent." },
       { name: "mfs_number", type: "string", required: false, desc: "Destination mobile money number." },
       { name: "note", type: "string", required: false, desc: "Internal payout reference." },
     ],
     body: {
       amount: 2500,
       method: "nagad",
-      mfs_type: "p2p",
+      mfs_type: "personal",
       mfs_number: "01800000000",
       note: "Payout #509",
     },
@@ -115,7 +115,7 @@ const ENDPOINTS: {
         status: "pending",
         amount: 2500,
         method: "nagad",
-        mfs_type: "p2p",
+        mfs_type: "personal",
         created_at: "2026-12-12T14:32:00Z",
       },
     },
@@ -131,7 +131,7 @@ const WEBHOOK_SAMPLE = `{
     "amount": 1100,
     "charge_amount": 16.5,
     "method": "bkash",
-    "mfs_type": "p2a",
+    "mfs_type": "agent",
     "balance_after": 49583.5
   }
 }`;

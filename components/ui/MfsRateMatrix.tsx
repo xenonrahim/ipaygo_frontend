@@ -14,9 +14,9 @@ import { cn } from "@/lib/cn";
 
 const PROVIDERS: MFSProvider[] = ["bkash", "nagad", "rocket"];
 const TYPES: { code: MFSType; name: string; desc: string }[] = [
-  { code: "p2p", name: "Personal", desc: "Personal account" },
-  { code: "p2c", name: "Merchant", desc: "Merchant account" },
-  { code: "p2a", name: "Agent", desc: "Agent account" },
+  { code: "personal", name: "Personal", desc: "Personal account" },
+  { code: "merchant", name: "Merchant", desc: "Merchant account" },
+  { code: "agent", name: "Agent", desc: "Agent account" },
 ];
 
 export interface MfsRateRow extends ChargeRates {
