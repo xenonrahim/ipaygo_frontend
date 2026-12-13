@@ -450,6 +450,24 @@ const WEBHOOK_SAMPLE = `{
   }
 }`;
 
+const PAYMENT_STATUSES = [
+  { status: "initiated", tone: "bg-slate-100 text-slate-700", desc: "Session created; awaiting method selection or TrxID submission." },
+  { status: "verifying", tone: "bg-sky-50 text-sky-700", desc: "TrxID submitted; verification is running against upstream MFS history." },
+  { status: "completed", tone: "bg-emerald-50 text-emerald-700", desc: "Verified and settled (credits live balance or Sandbox Wallet)." },
+  { status: "pending", tone: "bg-amber-50 text-amber-700", desc: "Timed out, customer left while verifying, or awaiting manual confirmation." },
+  { status: "failed", tone: "bg-rose-50 text-rose-700", desc: "Rejected or TrxID mismatch (e.g. TRXFAIL in sandbox); customer may retry." },
+  { status: "cancelled", tone: "bg-slate-100 text-slate-600", desc: "Customer cancelled before submitting a TrxID (no funds moved)." },
+];
+
+const WITHDRAWAL_STATUSES = [
+  { status: "pending", tone: "bg-amber-50 text-amber-700", desc: "Queued and awaiting admin review or SIM availability." },
+  { status: "processing", tone: "bg-sky-50 text-sky-700", desc: "Auto-payout and upstream verification in progress." },
+  { status: "completed", tone: "bg-emerald-50 text-emerald-700", desc: "Payout delivered and settled." },
+  { status: "failed", tone: "bg-rose-50 text-rose-700", desc: "Rejected or failed (balance refunded)." },
+  { status: "cancelled", tone: "bg-slate-100 text-slate-600", desc: "Cancelled before payout execution." },
+  { status: "reversed", tone: "bg-slate-100 text-slate-700", desc: "Settled transaction reversed by admin." },
+];
+
 const ERROR_CODES = [
   { code: "200 / 201", label: "OK", desc: "Request succeeded and resource was returned or created." },
   { code: "400", label: "Bad Request", desc: "Missing required fields or invalid amount/channel format." },
@@ -1046,6 +1064,10 @@ Content-Type: application/json`}</pre>
                 <p className="mt-1.5 text-[13.5px] leading-relaxed text-slate-600">
                   Configure webhook endpoints in your Merchant Developer Console to receive real-time
                   HTTP POST notifications for{" "}
+                  <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">payment.initiated</code>,{" "}
+                  <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">payment.verifying</code>,{" "}
+                  <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">payment.pending</code>,{" "}
+                  <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">payment.cancelled</code>,{" "}
                   <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">deposit.completed</code>,{" "}
                   <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">deposit.failed</code>,{" "}
                   <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">withdrawal.completed</code>, and{" "}
@@ -1057,13 +1079,56 @@ Content-Type: application/json`}</pre>
               </Card>
             </section>
 
-            {/* 4. Error Codes */}
-            <section id="errors" className="scroll-mt-22">
+            {/* 4. Statuses & Error Codes */}
+            <section id="errors" className="scroll-mt-22 space-y-4">
               <Card className="overflow-hidden">
                 <div className="border-b border-line-soft px-5 py-4">
                   <h2 className="text-[18px] font-semibold text-slate-900">
-                    4. HTTP Status &amp; Error Codes
+                    4. Payment &amp; Withdrawal Statuses
                   </h2>
+                  <p className="mt-1 text-[13px] text-slate-500">
+                    All possible <code className="font-mono text-slate-700">status</code> values returned by Payment Gateway, H2H, and Withdraw endpoints.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 divide-y divide-line-soft lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+                  <div>
+                    <p className="border-b border-line-soft bg-sunken/40 px-5 py-2.5 text-[11.5px] font-semibold uppercase tracking-wide text-slate-500">
+                      Payment / Gateway Session Statuses
+                    </p>
+                    <div className="divide-y divide-line-soft">
+                      {PAYMENT_STATUSES.map((s) => (
+                        <div key={s.status} className="flex items-start gap-3 px-5 py-3">
+                          <span className={cn("mt-0.5 w-24 shrink-0 rounded-md px-2 py-0.5 text-center font-mono text-[11.5px] font-semibold", s.tone)}>
+                            {s.status}
+                          </span>
+                          <span className="text-[12.5px] leading-relaxed text-slate-600">{s.desc}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="border-b border-line-soft bg-sunken/40 px-5 py-2.5 text-[11.5px] font-semibold uppercase tracking-wide text-slate-500">
+                      Withdrawal / Transaction Statuses
+                    </p>
+                    <div className="divide-y divide-line-soft">
+                      {WITHDRAWAL_STATUSES.map((s) => (
+                        <div key={s.status} className="flex items-start gap-3 px-5 py-3">
+                          <span className={cn("mt-0.5 w-24 shrink-0 rounded-md px-2 py-0.5 text-center font-mono text-[11.5px] font-semibold", s.tone)}>
+                            {s.status}
+                          </span>
+                          <span className="text-[12.5px] leading-relaxed text-slate-600">{s.desc}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </Card>
+
+              <Card className="overflow-hidden">
+                <div className="border-b border-line-soft px-5 py-4">
+                  <h3 className="text-[16px] font-semibold text-slate-900">
+                    HTTP Status &amp; Error Codes
+                  </h3>
                 </div>
                 <div className="divide-y divide-line-soft">
                   {ERROR_CODES.map((e) => (
