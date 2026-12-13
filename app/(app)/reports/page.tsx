@@ -591,7 +591,7 @@ export default function ReportsPage() {
             value={<Money amount={user.balance} />}
             icon={<Icon.Card width={18} height={18} />}
             tone="brand"
-            footnote={user.held > 0 ? `৳${user.held.toLocaleString()} held` : "Available balance"}
+            footnote="Available balance"
           />
         )}
 
@@ -914,12 +914,6 @@ export default function ReportsPage() {
                     </span>
                   </div>
                   <div className="flex items-center justify-between px-4 py-2.5">
-                    <span className="text-slate-600">Held / Reserved Funds</span>
-                    <span className="font-mono font-medium text-slate-700">
-                      − <Money amount={user.held} />
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between px-4 py-2.5">
                     <span className="text-slate-600">Credit Limit Allowance</span>
                     <span className="font-mono font-medium text-slate-700">
                       + <Money amount={user.credit_limit} />
@@ -1028,12 +1022,6 @@ export default function ReportsPage() {
                     </span>
                   </div>
                   <div className="flex items-center justify-between px-4 py-2.5">
-                    <span className="text-slate-600">Held / Reserved Funds</span>
-                    <span className="font-mono font-medium text-slate-700">
-                      − <Money amount={totals.held} />
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between px-4 py-2.5">
                     <span className="text-slate-600">Credit Limit Allowance</span>
                     <span className="font-mono font-medium text-slate-700">
                       + <Money amount={totals.creditLimit} />
@@ -1108,7 +1096,6 @@ export default function ReportsPage() {
                         <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
                           <th className="px-5 py-3">Account</th>
                           <th className="px-3 py-3 text-right">Balance</th>
-                          <th className="px-3 py-3 text-right">Held</th>
                           <th className="px-3 py-3 text-right">Credit Limit</th>
                           <th className="px-3 py-3 text-right">Available</th>
                           <th className="px-3 py-3 text-right">Credited (+)</th>
@@ -1146,9 +1133,6 @@ export default function ReportsPage() {
                                 <Money amount={u.balance} />
                               </td>
                               <td className="tnum px-3 py-3 text-right text-slate-600">
-                                <Money amount={u.held} />
-                              </td>
-                              <td className="tnum px-3 py-3 text-right text-slate-600">
                                 <Money amount={u.credit_limit} />
                               </td>
                               <td className="tnum px-3 py-3 text-right font-medium text-emerald-700">
@@ -1171,7 +1155,6 @@ export default function ReportsPage() {
                         <tr className="border-t border-line bg-sunken/40 text-[12.5px] font-semibold text-slate-900">
                           <td className="px-5 py-3">Total ({filteredUsers.length} accounts)</td>
                           <td className="tnum px-3 py-3 text-right"><Money amount={totals.balance} /></td>
-                          <td className="tnum px-3 py-3 text-right"><Money amount={totals.held} /></td>
                           <td className="tnum px-3 py-3 text-right"><Money amount={totals.creditLimit} /></td>
                           <td className="tnum px-3 py-3 text-right text-emerald-700"><Money amount={totals.available} /></td>
                           <td className="tnum px-3 py-3 text-right text-emerald-700"><Money amount={totals.credit} /></td>

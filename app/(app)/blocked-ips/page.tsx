@@ -7,8 +7,11 @@ import {
   useBlockIPMutation,
   useGetBlockedIPsQuery,
   useGetPaymentIPsQuery,
+  useGetWhitelistedIPsQuery,
+  useRemoveWhitelistedIPMutation,
   useUnblockAllIPsMutation,
   useUnblockIPMutation,
+  useWhitelistIPMutation,
 } from "@/store/apiSlice";
 import { Icon } from "@/components/ui/Icons";
 import {
@@ -31,21 +34,28 @@ export default function BlockedIPsPage() {
   const canManage = has("roles:manage", "balance:manage");
 
   const { data: blockedData, isLoading: loadingBlocked, refetch: refetchBlocked } = useGetBlockedIPsQuery();
+  const { data: whitelistData, isLoading: loadingWhitelist } = useGetWhitelistedIPsQuery();
   const { data: paymentIPsData, isLoading: loadingPayIPs } = useGetPaymentIPsQuery();
 
   const [blockIPMut, { isLoading: blocking }] = useBlockIPMutation();
   const [unblockIPMut] = useUnblockIPMutation();
   const [unblockAllMut, { isLoading: clearing }] = useUnblockAllIPsMutation();
+  const [whitelistIPMut, { isLoading: whitelisting }] = useWhitelistIPMutation();
+  const [removeWhitelistMut] = useRemoveWhitelistedIPMutation();
 
   const [manualIP, setManualIP] = useState("");
   const [manualReason, setManualReason] = useState("");
   const [durationSec, setDurationSec] = useState("0");
+  const [whitelistIP, setWhitelistIP] = useState("");
+  const [whitelistNote, setWhitelistNote] = useState("");
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
 
   const blockedIPs = useMemo(() => blockedData?.blocked_ips ?? [], [blockedData]);
+  const whitelistedIPs = useMemo(() => whitelistData?.whitelisted_ips ?? [], [whitelistData]);
   const paymentIPs = paymentIPsData?.payment_ips ?? [];
   const blockedSet = useMemo(() => new Set(blockedIPs.map((b) => b.ip)), [blockedIPs]);
+  const whitelistedSet = useMemo(() => new Set(whitelistedIPs.map((w) => w.ip)), [whitelistedIPs]);
 
   const autoCount = useMemo(() => blockedIPs.filter((b) => b.endpoint !== "manual").length, [blockedIPs]);
   const manualCount = blockedIPs.length - autoCount;
@@ -86,12 +96,40 @@ export default function BlockedIPsPage() {
     }
   };
 
-  const handleUnban = async (id: number, ip: string) => {
+  const handleUnban = async (id: number, ip: string, permanent = false) => {
     try {
-      await unblockIPMut(id).unwrap();
-      dispatch(pushToast({ tone: "success", title: "IP unbanned", body: ip }));
+      await unblockIPMut({ id, permanent }).unwrap();
+      dispatch(
+        pushToast({
+          tone: "success",
+          title: permanent ? "IP permanently unblocked & whitelisted" : "IP unbanned",
+          body: ip,
+        })
+      );
     } catch {
       dispatch(pushToast({ tone: "danger", title: "Failed to unban IP" }));
+    }
+  };
+
+  const handleWhitelistIP = async (ip: string, note?: string) => {
+    const clean = ip.trim();
+    if (!clean) return;
+    try {
+      await whitelistIPMut({ ip: clean, note: note?.trim() || undefined }).unwrap();
+      setWhitelistIP("");
+      setWhitelistNote("");
+      dispatch(pushToast({ tone: "success", title: "IP whitelisted permanently", body: clean }));
+    } catch {
+      dispatch(pushToast({ tone: "danger", title: "Failed to whitelist IP" }));
+    }
+  };
+
+  const handleRemoveWhitelist = async (id: number, ip: string) => {
+    try {
+      await removeWhitelistMut(id).unwrap();
+      dispatch(pushToast({ tone: "success", title: "Removed from whitelist", body: ip }));
+    } catch {
+      dispatch(pushToast({ tone: "danger", title: "Failed to remove IP" }));
     }
   };
 
@@ -300,19 +338,113 @@ export default function BlockedIPsPage() {
                       </td>
                       {canManage && (
                         <td className="px-5 py-3 text-right">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => void handleUnban(b.id, b.ip)}
-                            className="text-emerald-700 hover:bg-emerald-50"
-                          >
-                            Unban
-                          </Button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => void handleUnban(b.id, b.ip, false)}
+                              className="text-emerald-700 hover:bg-emerald-50"
+                            >
+                              Unban
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => void handleUnban(b.id, b.ip, true)}
+                              className="text-indigo-700 hover:bg-indigo-50"
+                            >
+                              Permanent Unblock
+                            </Button>
+                          </div>
                         </td>
                       )}
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Permanently Whitelisted IPs */}
+      <Card className="mb-6">
+        <CardHeader
+          title="Permanently Unblocked / Whitelisted IPs"
+          subtitle="These IPs bypass all rate limits and will never be auto-blocked"
+          action={
+            <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-600/15">
+              {whitelistedIPs.length} whitelisted
+            </Badge>
+          }
+        />
+        {canManage && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleWhitelistIP(whitelistIP, whitelistNote);
+            }}
+            className="grid grid-cols-1 gap-3 border-b border-line-soft p-5 sm:grid-cols-[1.2fr_1.8fr_auto]"
+          >
+            <Input
+              value={whitelistIP}
+              onChange={(e) => setWhitelistIP(e.target.value)}
+              placeholder="IP address to whitelist (e.g. 103.10.20.30)"
+              className="font-mono text-[13px]"
+              required
+            />
+            <Input
+              value={whitelistNote}
+              onChange={(e) => setWhitelistNote(e.target.value)}
+              placeholder="Note (optional, e.g. Office / Merchant server)"
+              className="text-[13px]"
+            />
+            <Button type="submit" variant="primary" loading={whitelisting}>
+              Permanent Unblock / Whitelist
+            </Button>
+          </form>
+        )}
+        {loadingWhitelist ? (
+          <div className="space-y-3 p-5">
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : whitelistedIPs.length === 0 ? (
+          <p className="px-5 py-8 text-center text-[13px] text-slate-400">
+            No permanently whitelisted IPs yet.
+          </p>
+        ) : (
+          <div className="h-scroll overflow-x-auto">
+            <table className="w-full min-w-[680px] border-collapse text-left">
+              <thead>
+                <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+                  <th className="px-5 py-3">IP Address</th>
+                  <th className="px-3 py-3">Note</th>
+                  <th className="px-3 py-3">Added By</th>
+                  <th className="px-3 py-3">Added At</th>
+                  {canManage && <th className="px-5 py-3 text-right">Action</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line-soft text-[13px]">
+                {whitelistedIPs.map((w) => (
+                  <tr key={w.id} className="hover:bg-slate-50/60">
+                    <td className="px-5 py-3 font-mono font-semibold text-emerald-700">{w.ip}</td>
+                    <td className="px-3 py-3 text-slate-700">{w.note || "—"}</td>
+                    <td className="px-3 py-3 text-slate-600">{w.created_by || "Admin"}</td>
+                    <td className="px-3 py-3 text-[12px] text-slate-500">{formatDate(w.created_at)}</td>
+                    {canManage && (
+                      <td className="px-5 py-3 text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void handleRemoveWhitelist(w.id, w.ip)}
+                          className="text-rose-600 hover:bg-rose-50"
+                        >
+                          Remove
+                        </Button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -379,6 +511,10 @@ export default function BlockedIPsPage() {
                           {isBlocked ? (
                             <Badge className="bg-rose-50 text-rose-700 ring-rose-600/15">
                               Blocked
+                            </Badge>
+                          ) : whitelistedSet.has(p.client_ip) ? (
+                            <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-600/15">
+                              Whitelisted
                             </Badge>
                           ) : (
                             <Button

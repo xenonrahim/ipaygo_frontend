@@ -185,23 +185,20 @@ export default function MerchantsPage() {
 
   const rowMenu = (m: User): (MenuItem | "divider")[] => {
     const items: (MenuItem | "divider")[] = [
-      { label: "View profile", icon: <Icon.Eye width={15} height={15} />, onClick: () => router.push(profilePath(m)) },
-      { label: "Transactions", icon: <Icon.Receipt width={15} height={15} />, onClick: () => setActivityTarget({ user: m, status: "all" }) },
-      { label: "MFS & charge rates", icon: <Icon.Chart width={15} height={15} />, onClick: () => setRatesTarget(m) },
+      { label: "View profile", icon: <Icon.Eye width={14} height={14} />, onClick: () => router.push(profilePath(m)) },
+      { label: "Transactions", icon: <Icon.Receipt width={14} height={14} />, onClick: () => setActivityTarget({ user: m, status: "all" }) },
+      { label: "MFS & charge rates", icon: <Icon.Chart width={14} height={14} />, onClick: () => setRatesTarget(m) },
     ];
     if (canManageBalance) {
-      items.push(
-        { label: "Add money", icon: <Icon.Plus width={15} height={15} />, onClick: () => { setMoneyDir("add"); setMoneyTarget(m); } },
-        { label: "Withdraw", icon: <Icon.ArrowDown width={15} height={15} />, onClick: () => { setMoneyDir("withdraw"); setMoneyTarget(m); } },
-      );
+      items.push({ label: "Withdraw", icon: <Icon.ArrowDown width={14} height={14} />, onClick: () => { setMoneyDir("withdraw"); setMoneyTarget(m); } });
     }
     if (canUpdateUsers) {
-      items.push({ label: "Edit profile", icon: <Icon.Edit width={15} height={15} />, onClick: () => setEditTarget(m) });
+      items.push({ label: "Edit profile", icon: <Icon.Edit width={14} height={14} />, onClick: () => setEditTarget(m) });
     }
     if (isAdmin) {
       items.push({
         label: m.kyc_status === "verified" ? "Mark KYC pending" : "Verify KYC",
-        icon: <Icon.Shield width={15} height={15} />,
+        icon: <Icon.Shield width={14} height={14} />,
         onClick: () =>
           setKycConfirm({
             user: m,
@@ -211,12 +208,12 @@ export default function MerchantsPage() {
       });
     }
     if (isAdmin && m.is_active) {
-      items.push({ label: "Login as", icon: <Icon.Logout width={15} height={15} />, onClick: () => loginAs(m), disabled: impId === m.id });
+      items.push({ label: "Login as", icon: <Icon.Logout width={14} height={14} />, onClick: () => loginAs(m), disabled: impId === m.id });
     }
     if (canUpdateUsers) {
       items.push("divider", {
         label: m.is_active ? "Block account" : "Unblock account",
-        icon: <Icon.Power width={15} height={15} />,
+        icon: <Icon.Power width={14} height={14} />,
         tone: m.is_active ? "danger" : "default",
         onClick: () => toggleStatus(m),
         disabled: pendingId === m.id,
@@ -226,7 +223,7 @@ export default function MerchantsPage() {
       if (!canUpdateUsers) items.push("divider");
       items.push({
         label: "Delete permanently",
-        icon: <Icon.X width={15} height={15} />,
+        icon: <Icon.X width={14} height={14} />,
         tone: "danger",
         onClick: () => setDeleteTarget(m),
       });
@@ -322,16 +319,16 @@ export default function MerchantsPage() {
           />
         ) : (
           <div className="h-scroll overflow-x-auto">
-            <table className="w-full min-w-[920px] border-collapse text-left">
+            <table className="w-full min-w-[780px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-                  <th className="px-5 py-2.5">Merchant</th>
-                  <th className="px-5 py-2.5 text-right">Balance</th>
-                  <th className="px-5 py-2.5 text-right">Held</th>
-                  <th className="px-5 py-2.5 text-right">Volume</th>
-                  <th className="px-5 py-2.5">Status</th>
-                  <th className="px-5 py-2.5">Joined</th>
-                  <th className="px-5 py-2.5 text-right">Actions</th>
+                  <th className="px-4 py-2.5">Merchant</th>
+                  <th className="px-4 py-2.5 text-right">Balance</th>
+                  <th className="px-4 py-2.5 text-right">Total Deposit</th>
+                  <th className="px-4 py-2.5 text-right">Total Withdraw</th>
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5">Joined</th>
+                  <th className="px-4 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
@@ -340,7 +337,7 @@ export default function MerchantsPage() {
                   const badgeCount = countOf(m.id, badgeStatus);
                   return (
                     <tr key={m.id} className="transition-colors hover:bg-slate-50/70">
-                      <td className="px-5 py-3">
+                      <td className="px-4 py-2.5">
                         <div className="flex items-center gap-3">
                           <button onClick={() => router.push(profilePath(m))} className="flex cursor-pointer items-center gap-3 text-left">
                             <Avatar name={m.name} size="sm" color={ms.avatar} />
@@ -365,13 +362,35 @@ export default function MerchantsPage() {
                           )}
                         </div>
                       </td>
-                      <td className="px-5 py-3 text-right">
-                        <span className={cn("tnum text-[13px] font-semibold", m.balance < 0 ? "text-rose-600" : m.balance > 0 ? "text-slate-900" : "text-slate-400")}><Money amount={m.balance} /></span>
-                        {m.credit_limit > 0 && <p className="text-[11px] text-slate-400">limit <Money amount={m.credit_limit} /></p>}
+                      <td className="px-4 py-2.5 text-right">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <div>
+                            <span className={cn("tnum text-[13px] font-semibold", m.balance < 0 ? "text-rose-600" : m.balance > 0 ? "text-slate-900" : "text-slate-400")}><Money amount={m.balance} /></span>
+                            {m.credit_limit > 0 && <p className="text-[11px] text-slate-400">limit <Money amount={m.credit_limit} /></p>}
+                          </div>
+                          {canManageBalance && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => { setMoneyDir("add"); setMoneyTarget(m); }}
+                              className="h-7 px-2 text-[11.5px]"
+                            >
+                              + Add
+                            </Button>
+                          )}
+                        </div>
                       </td>
-                      <td className="px-5 py-3 text-right"><span className={cn("tnum text-[12.5px]", m.held > 0 ? "text-amber-700" : "text-slate-300")}>{m.held > 0 ? <Money amount={m.held} /> : "—"}</span></td>
-                      <td className="px-5 py-3 text-right"><span className="tnum text-[12.5px] text-slate-600">{stats.volume[m.id] ? <Money amount={stats.volume[m.id]} /> : "—"}</span></td>
-                      <td className="px-5 py-3">
+                      <td className="px-4 py-2.5 text-right">
+                        <span className={cn("tnum text-[12.5px] font-medium", (m.total_deposit ?? 0) > 0 ? "text-emerald-700" : "text-slate-300")}>
+                          {(m.total_deposit ?? 0) > 0 ? <Money amount={m.total_deposit ?? 0} /> : "—"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <span className={cn("tnum text-[12.5px] font-medium", (m.total_withdraw ?? 0) > 0 ? "text-amber-700" : "text-slate-300")}>
+                          {(m.total_withdraw ?? 0) > 0 ? <Money amount={m.total_withdraw ?? 0} /> : "—"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5">
                         <span className={cn("inline-flex items-center gap-1.5 text-[12.5px] font-medium", m.is_active ? "text-emerald-700" : "text-rose-600")}>
                           <span className={cn("h-1.5 w-1.5 rounded-full", m.is_active ? "bg-emerald-500" : "bg-rose-500")} />
                           {m.is_active ? "Active" : "Blocked"}
@@ -382,9 +401,11 @@ export default function MerchantsPage() {
                           </p>
                         )}
                       </td>
-                      <td className="px-5 py-3 text-[12.5px] text-slate-500">{formatDate(m.created_at)}</td>
-                      <td className="px-5 py-3">
-                        <div className="flex justify-end"><Menu items={rowMenu(m)} /></div>
+                      <td className="px-4 py-2.5 text-[12.5px] text-slate-500">{formatDate(m.created_at)}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center justify-end">
+                          <Menu items={rowMenu(m)} />
+                        </div>
                       </td>
                     </tr>
                   );

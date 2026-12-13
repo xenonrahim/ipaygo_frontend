@@ -526,7 +526,7 @@ export default function NetworkPage() {
                       <th className="px-4 py-2 text-right">Balance</th>
                       <th className="px-4 py-2 text-right">Volume</th>
                       <th className="px-4 py-2">Status</th>
-                      <th className="hidden px-4 py-2 xl:table-cell">Joined</th>
+                      <th className="px-4 py-2">Created At</th>
                       <th className="px-4 py-2 text-right">Actions</th>
                     </tr>
                   </thead>
@@ -579,7 +579,7 @@ export default function NetworkPage() {
                               {a.is_active ? "Active" : "Disabled"}
                             </Badge>
                           </td>
-                          <td className="hidden px-4 py-2 text-[12px] text-slate-500 xl:table-cell">
+                          <td className="px-4 py-2 text-[12px] text-slate-500 whitespace-nowrap">
                             {formatDate(a.created_at)}
                           </td>
                           <td className="px-4 py-2 text-right">

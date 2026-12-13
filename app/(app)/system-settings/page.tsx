@@ -53,7 +53,10 @@ const DEFAULT_RL: RateLimitConfig = {
   authLimit: "10",
   paymentLimit: "60",
   readLimit: "180",
+  apiEnabled: true,
   h2hLimit: "1200",
+  apiWindowSec: "60",
+  apiAction: "http_429",
   action: "http_429",
   cooldownSec: "300",
   sendHeaders: true,
@@ -248,162 +251,210 @@ export default function SystemSettingsPage() {
       {/* Rate Limiting & Throttling */}
       <Card className="mt-6">
         <CardHeader
-          title="API Rate Limiting &amp; Throttling"
-          subtitle="Protect gateway endpoints, login routes, and merchant payment APIs from abuse"
+          title="Rate Limiting &amp; Throttling"
+          subtitle="Configure Browser (Console, Login &amp; Checkout) and API (H2H &amp; Webhook) rate limits separately"
           action={
-            <Badge
-              className={
-                rl.enabled
-                  ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
-                  : "bg-slate-100 text-slate-600 ring-slate-500/15"
-              }
-              dot={rl.enabled ? "bg-emerald-500" : "bg-slate-400"}
-            >
-              {rl.enabled ? "Enforced" : "Disabled"}
-            </Badge>
+            <div className="flex items-center gap-2">
+              <Badge
+                className={
+                  rl.enabled
+                    ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                    : "bg-slate-100 text-slate-600 ring-slate-500/15"
+                }
+                dot={rl.enabled ? "bg-emerald-500" : "bg-slate-400"}
+              >
+                Browser: {rl.enabled ? "On" : "Off"}
+              </Badge>
+              <Badge
+                className={
+                  (rl.apiEnabled ?? rl.enabled)
+                    ? "bg-brand-50 text-brand-700 ring-brand-600/15"
+                    : "bg-slate-100 text-slate-600 ring-slate-500/15"
+                }
+                dot={(rl.apiEnabled ?? rl.enabled) ? "bg-brand-500" : "bg-slate-400"}
+              >
+                API: {(rl.apiEnabled ?? rl.enabled) ? "On" : "Off"}
+              </Badge>
+            </div>
           }
         />
 
-        <form onSubmit={saveRateLimits} className="space-y-5 p-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-sunken/40 px-4 py-3">
+        <form onSubmit={saveRateLimits} className="space-y-6 p-5">
+          {/* 1. Browser Rate Limit */}
+          <div className="space-y-4 rounded-xl border border-line bg-sunken/20 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-slate-900">
-                  Enable API rate limiting
+                <p className="text-[13.5px] font-semibold text-slate-900">
+                  Browser Rate Limit (Console, Auth &amp; Checkout)
                 </p>
                 <p className="text-[12px] text-slate-500">
-                  Enforce per-IP and per-merchant request quotas
+                  Per-IP quotas for web login, dashboard, and customer checkout pages
                 </p>
               </div>
               <Switch
                 checked={rl.enabled}
                 onChange={() => updateRl({ enabled: !rl.enabled })}
+                label="Enable browser rate limiting"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Field label="Global requests / window">
+                <Input
+                  type="number"
+                  min="1"
+                  value={rl.globalRpm}
+                  onChange={(e) => updateRl({ globalRpm: e.target.value })}
+                  disabled={!rl.enabled}
+                  className="font-mono"
+                />
+              </Field>
+              <Field label="Browser window (seconds)">
+                <Input
+                  type="number"
+                  min="1"
+                  value={rl.windowSec}
+                  onChange={(e) => updateRl({ windowSec: e.target.value })}
+                  disabled={!rl.enabled}
+                  className="font-mono"
+                />
+              </Field>
+              <Field label="Burst allowance">
+                <Input
+                  type="number"
+                  min="0"
+                  value={rl.burstLimit}
+                  onChange={(e) => updateRl({ burstLimit: e.target.value })}
+                  disabled={!rl.enabled}
+                  className="font-mono"
+                />
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Field label="Auth / Login limit" hint="per window">
+                <Input
+                  type="number"
+                  min="1"
+                  value={rl.authLimit}
+                  onChange={(e) => updateRl({ authLimit: e.target.value })}
+                  disabled={!rl.enabled}
+                  className="font-mono"
+                />
+              </Field>
+              <Field label="Checkout payment create" hint="per window">
+                <Input
+                  type="number"
+                  min="1"
+                  value={rl.paymentLimit}
+                  onChange={(e) => updateRl({ paymentLimit: e.target.value })}
+                  disabled={!rl.enabled}
+                  className="font-mono"
+                />
+              </Field>
+              <Field label="Balance &amp; ledger read" hint="per window">
+                <Input
+                  type="number"
+                  min="1"
+                  value={rl.readLimit}
+                  onChange={(e) => updateRl({ readLimit: e.target.value })}
+                  disabled={!rl.enabled}
+                  className="font-mono"
+                />
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Browser exceed action">
+                <Select
+                  value={rl.action}
+                  onChange={(e) => updateRl({ action: e.target.value as ThrottleAction })}
+                  disabled={!rl.enabled}
+                >
+                  <option value="http_429">Reject with HTTP 429 Too Many Requests</option>
+                  <option value="soft_delay">Soft throttle (reject with HTTP 429)</option>
+                  <option value="temp_ban">Temporary IP ban for the cooldown period</option>
+                </Select>
+              </Field>
+              <Field label="Cooldown duration (seconds)">
+                <Input
+                  type="number"
+                  min="10"
+                  value={rl.cooldownSec}
+                  onChange={(e) => updateRl({ cooldownSec: e.target.value })}
+                  disabled={!rl.enabled}
+                  className="font-mono"
+                />
+              </Field>
+            </div>
+          </div>
+
+          {/* 2. API Rate Limit */}
+          <div className="space-y-4 rounded-xl border border-line bg-sunken/20 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-semibold text-slate-900">
+                  API Rate Limit (Merchant H2H &amp; Webhook)
+                </p>
+                <p className="text-[12px] text-slate-500">
+                  Per-API-key quotas for server-to-server merchant calls (never IP-banned)
+                </p>
+              </div>
+              <Switch
+                checked={rl.apiEnabled ?? rl.enabled}
+                onChange={() => updateRl({ apiEnabled: !(rl.apiEnabled ?? rl.enabled) })}
                 label="Enable API rate limiting"
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-sunken/40 px-4 py-3">
-              <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-slate-900">
-                  Send X-RateLimit-* headers
-                </p>
-                <p className="text-[12px] text-slate-500">
-                  Expose remaining quota &amp; reset window in API responses
-                </p>
-              </div>
-              <Switch
-                checked={rl.sendHeaders}
-                onChange={() => updateRl({ sendHeaders: !rl.sendHeaders })}
-                label="Send X-RateLimit headers"
-              />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Field label="Merchant API (H2H) per key" hint="requests / window">
+                <Input
+                  type="number"
+                  min="1"
+                  value={rl.h2hLimit ?? "1200"}
+                  onChange={(e) => updateRl({ h2hLimit: e.target.value })}
+                  disabled={!(rl.apiEnabled ?? rl.enabled)}
+                  className="font-mono"
+                />
+              </Field>
+              <Field label="API window (seconds)">
+                <Input
+                  type="number"
+                  min="1"
+                  value={rl.apiWindowSec ?? rl.windowSec ?? "60"}
+                  onChange={(e) => updateRl({ apiWindowSec: e.target.value })}
+                  disabled={!(rl.apiEnabled ?? rl.enabled)}
+                  className="font-mono"
+                />
+              </Field>
+              <Field label="API exceed action">
+                <Select
+                  value={rl.apiAction ?? "http_429"}
+                  onChange={(e) => updateRl({ apiAction: e.target.value as "http_429" | "soft_delay" })}
+                  disabled={!(rl.apiEnabled ?? rl.enabled)}
+                >
+                  <option value="http_429">Reject with HTTP 429</option>
+                  <option value="soft_delay">Soft throttle (HTTP 429)</option>
+                </Select>
+              </Field>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Field label="Global requests / window">
-              <Input
-                type="number"
-                min="1"
-                value={rl.globalRpm}
-                onChange={(e) => updateRl({ globalRpm: e.target.value })}
-                disabled={!rl.enabled}
-                className="font-mono"
-              />
-            </Field>
-            <Field label="Window duration (seconds)">
-              <Input
-                type="number"
-                min="1"
-                value={rl.windowSec}
-                onChange={(e) => updateRl({ windowSec: e.target.value })}
-                disabled={!rl.enabled}
-                className="font-mono"
-              />
-            </Field>
-            <Field label="Burst allowance">
-              <Input
-                type="number"
-                min="0"
-                value={rl.burstLimit}
-                onChange={(e) => updateRl({ burstLimit: e.target.value })}
-                disabled={!rl.enabled}
-                className="font-mono"
-              />
-            </Field>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 border-t border-line-soft pt-4 sm:grid-cols-3">
-            <Field label="Auth / Login limit" hint="per window">
-              <Input
-                type="number"
-                min="1"
-                value={rl.authLimit}
-                onChange={(e) => updateRl({ authLimit: e.target.value })}
-                disabled={!rl.enabled}
-                className="font-mono"
-              />
-            </Field>
-            <Field label="Merchant payment create" hint="per window">
-              <Input
-                type="number"
-                min="1"
-                value={rl.paymentLimit}
-                onChange={(e) => updateRl({ paymentLimit: e.target.value })}
-                disabled={!rl.enabled}
-                className="font-mono"
-              />
-            </Field>
-            <Field label="Balance &amp; ledger read" hint="per window">
-              <Input
-                type="number"
-                min="1"
-                value={rl.readLimit}
-                onChange={(e) => updateRl({ readLimit: e.target.value })}
-                disabled={!rl.enabled}
-                className="font-mono"
-              />
-            </Field>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 border-t border-line-soft pt-4 sm:grid-cols-2">
-            <Field label="Merchant API (H2H) per key" hint="per window · never IP-banned">
-              <Input
-                type="number"
-                min="1"
-                value={rl.h2hLimit ?? "1200"}
-                onChange={(e) => updateRl({ h2hLimit: e.target.value })}
-                disabled={!rl.enabled}
-                className="font-mono"
-              />
-            </Field>
-            <p className="self-end pb-2 text-[12px] leading-relaxed text-slate-500">
-              A merchant server sends all its customers&apos; payments from one IP, so H2H calls are
-              limited per API key instead of per IP.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 border-t border-line-soft pt-4 sm:grid-cols-2">
-            <Field label="Exceed action">
-              <Select
-                value={rl.action}
-                onChange={(e) => updateRl({ action: e.target.value as ThrottleAction })}
-                disabled={!rl.enabled}
-              >
-                <option value="http_429">Reject with HTTP 429 Too Many Requests</option>
-                <option value="soft_delay">Soft throttle (reject with HTTP 429)</option>
-                <option value="temp_ban">Temporary IP ban for the cooldown period</option>
-              </Select>
-            </Field>
-            <Field label="Cooldown duration (seconds)">
-              <Input
-                type="number"
-                min="10"
-                value={rl.cooldownSec}
-                onChange={(e) => updateRl({ cooldownSec: e.target.value })}
-                disabled={!rl.enabled}
-                className="font-mono"
-              />
-            </Field>
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-sunken/40 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-[13px] font-semibold text-slate-900">
+                Send X-RateLimit-* headers
+              </p>
+              <p className="text-[12px] text-slate-500">
+                Expose remaining quota &amp; reset window in API and browser responses
+              </p>
+            </div>
+            <Switch
+              checked={rl.sendHeaders}
+              onChange={() => updateRl({ sendHeaders: !rl.sendHeaders })}
+              label="Send X-RateLimit headers"
+            />
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-soft pt-4">

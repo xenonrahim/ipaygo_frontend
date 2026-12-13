@@ -5,6 +5,8 @@ export type KYCStatus = "verified" | "pending" | "rejected";
 
 export interface User {
   id: number;
+  uuid?: string;
+  public_id?: string;
   name: string;
   email: string;
   role: UserRole;
@@ -12,8 +14,11 @@ export interface User {
   partner_name?: string | null;
   agent_count: number;
   balance: number;
+  sandbox_balance?: number;
   held: number;
   credit_limit: number;
+  total_deposit?: number;
+  total_withdraw?: number;
   deposit_charge_pct?: number;
   withdraw_charge_pct?: number;
   deposit_commission_pct?: number;

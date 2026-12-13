@@ -22,7 +22,32 @@ export function AuthenticatedShell({
     data: meData,
     isLoading: meLoading,
     isError: meError,
-  } = useGetMeQuery(undefined, { skip: !hydrated || !token });
+    refetch: refetchMe,
+  } = useGetMeQuery(undefined, {
+    skip: !hydrated || !token,
+    pollingInterval: 4000,
+  });
+
+  useEffect(() => {
+    if (!hydrated || !token) return;
+    const apiBase =
+      process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8081";
+    const wsUrl = apiBase.replace(/^http/, "ws") + "/api/ws/transactions";
+    let ws: WebSocket | null = null;
+    let closed = false;
+    try {
+      ws = new WebSocket(wsUrl, ["bearer", token]);
+      ws.onmessage = () => {
+        if (!closed) void refetchMe();
+      };
+    } catch {
+      // Polling fallback handles updates if WebSocket is unavailable.
+    }
+    return () => {
+      closed = true;
+      ws?.close();
+    };
+  }, [hydrated, token, refetchMe]);
 
   useEffect(() => {
     if (meData) {

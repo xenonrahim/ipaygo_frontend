@@ -58,6 +58,15 @@ export function formatDate(iso: string) {
   });
 }
 
+export function formatTime(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /** Role → consistent accent used for badges, avatars and charts. */
 export const ROLE_STYLE: Record<
   string,

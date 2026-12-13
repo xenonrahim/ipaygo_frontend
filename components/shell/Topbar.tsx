@@ -94,6 +94,26 @@ function UserMenu() {
   );
 }
 
+function HeaderBalance() {
+  const user = useAppSelector((s) => s.auth.user);
+  if (!user) return null;
+  const available = Number(user.balance ?? 0);
+
+  return (
+    <Link
+      href="/transactions"
+      title={`Balance: ৳${available.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+      className="flex h-9.5 items-center gap-2 rounded-lg border border-line bg-white px-2.5 text-[12.5px] font-semibold text-slate-900 transition-colors hover:bg-slate-50"
+    >
+      <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+      <span className="hidden text-[11.5px] font-medium text-slate-500 sm:inline">Balance</span>
+      <span className="tnum font-mono text-[13px] font-bold text-slate-900">
+        ৳{available.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+      </span>
+    </Link>
+  );
+}
+
 export function Topbar() {
   const dispatch = useAppDispatch();
   const pathname = usePathname();
@@ -230,6 +250,8 @@ export function Topbar() {
           />
         </form>
       )}
+
+      <HeaderBalance />
 
       <NotificationBell />
 

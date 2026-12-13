@@ -13,7 +13,8 @@ export interface MenuItem {
   disabled?: boolean;
 }
 
-const MENU_WIDTH = 200;
+const MENU_WIDTH = 196;
+const MAX_MENU_HEIGHT = 320;
 const GAP = 6;
 const EDGE = 8;
 
@@ -76,7 +77,7 @@ export function Menu({
     setPos({
       top: Math.max(EDGE, Math.min(top, vh - Math.min(height, maxHeight) - EDGE)),
       left: Math.max(EDGE, Math.min(b.right - MENU_WIDTH, vw - MENU_WIDTH - EDGE)),
-      maxHeight,
+      maxHeight: Math.min(maxHeight, MAX_MENU_HEIGHT),
     });
   }, []);
 
@@ -100,7 +101,10 @@ export function Menu({
       }
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    const onScroll = () => setOpen(false);
+    const onScroll = (e: Event) => {
+      if (menuRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll, true);
@@ -147,7 +151,7 @@ export function Menu({
           >
             {items.map((it, i) =>
               it === "divider" ? (
-                <div key={`d${i}`} className="my-1 h-px bg-line-soft" />
+                <div key={`d${i}`} className="my-0.5 h-px bg-line-soft" />
               ) : (
                 <button
                   key={it.label}
@@ -158,14 +162,18 @@ export function Menu({
                     it.onClick();
                   }}
                   className={cn(
-                    "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                    "flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                     it.tone === "danger"
                       ? "text-rose-600 hover:bg-rose-50"
                       : "text-slate-700 hover:bg-slate-50"
                   )}
                 >
-                  {it.icon && <span className="shrink-0 text-slate-400">{it.icon}</span>}
-                  {it.label}
+                  {it.icon && (
+                    <span className={cn("shrink-0", it.tone === "danger" ? "text-rose-500" : "text-slate-400")}>
+                      {it.icon}
+                    </span>
+                  )}
+                  <span className="truncate">{it.label}</span>
                 </button>
               )
             )}

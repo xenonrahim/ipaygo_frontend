@@ -1,28 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAppDispatch, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
 import {
   useGetUsersQuery,
-  useLazyLookupMFSQuery,
   useRequestDepositMutation,
   useRequestWithdrawalMutation,
-  type MFSType,
 } from "@/store/apiSlice";
 import { Drawer } from "@/components/ui/Drawer";
-import { Badge, Button, Field, Input, Select } from "@/components/ui/primitives";
+import { Button, Field, Input, Select } from "@/components/ui/primitives";
 import { Money } from "@/components/ui/preview";
-import { MFS_PROVIDER_STYLE } from "@/components/ui/MfsAccountsCard";
 import { Icon } from "@/components/ui/Icons";
-import { cn, mfsTypeLabel, roleStyle } from "@/lib/cn";
-
-const METHODS = ["bkash", "nagad", "rocket", "bank", "manual"];
+import { cn, roleStyle } from "@/lib/cn";
 
 export function RequestDrawer({
   open,
   onClose,
-  initialDirection = "deposit",
+  initialDirection = "withdraw",
 }: {
   open: boolean;
   onClose: () => void;
@@ -37,16 +32,26 @@ export function RequestDrawer({
 
   const [deposit, { isLoading: depositing }] = useRequestDepositMutation();
   const [withdraw, { isLoading: withdrawing }] = useRequestWithdrawalMutation();
-  const [triggerLookup, lookupState] = useLazyLookupMFSQuery();
 
   const [direction, setDirection] = useState<"deposit" | "withdraw">(initialDirection);
   const [accountId, setAccountId] = useState("");
   const [amount, setAmount] = useState("");
-  const [method, setMethod] = useState("bkash");
-  const [mfsType, setMfsType] = useState<MFSType>("personal");
-  const [mfsNumber, setMfsNumber] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    targetId: number;
+    targetName: string;
+    direction: "deposit" | "withdraw";
+    amount: number;
+    note: string;
+    asDraft: boolean;
+  } | null>(null);
+  const [createdTxn, setCreatedTxn] = useState<{
+    reference: string;
+    amount: number;
+    typeLabel: string;
+    asDraft: boolean;
+  } | null>(null);
 
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -55,28 +60,12 @@ export function RequestDrawer({
       setDirection(initialDirection);
       setAccountId("");
       setAmount("");
-      setMethod("bkash");
-      setMfsType("personal");
-      setMfsNumber("");
       setNote("");
       setError(null);
+      setPendingConfirm(null);
+      setCreatedTxn(null);
     }
   }
-
-  useEffect(() => {
-    const num = mfsNumber.trim();
-    if (!open || num.length < 5) return;
-    const t = setTimeout(() => {
-      triggerLookup(num)
-        .unwrap()
-        .then((res) => {
-          setMethod(res.provider);
-          if (res.account_type) setMfsType(res.account_type);
-        })
-        .catch(() => {});
-    }, 250);
-    return () => clearTimeout(t);
-  }, [mfsNumber, open, triggerLookup]);
 
   if (!user) return null;
 
@@ -85,7 +74,7 @@ export function RequestDrawer({
   const amt = Number(amount);
   const busy = depositing || withdrawing;
 
-  const submit = async (e: React.FormEvent, asDraft = false) => {
+  const review = (e: React.FormEvent, asDraft = false) => {
     e.preventDefault();
     setError(null);
     if (canPickOther && !targetId) {
@@ -96,47 +85,62 @@ export function RequestDrawer({
       setError("Enter an amount greater than zero.");
       return;
     }
-    if (direction === "withdraw" && ["bkash", "nagad", "rocket"].includes(method) && !mfsNumber.trim()) {
-      setError("Enter the receiver MFS number for withdrawal.");
-      return;
-    }
     if (direction === "withdraw" && !asDraft && target && amt > target.balance + target.credit_limit) {
       setError(
         `Insufficient available balance (৳${(target.balance + target.credit_limit).toLocaleString()} available).`
       );
       return;
     }
-    const fn = direction === "deposit" ? deposit : withdraw;
+    setPendingConfirm({
+      targetId,
+      targetName: target?.name ?? user.name,
+      direction,
+      amount: amt,
+      note: note.trim(),
+      asDraft,
+    });
+  };
+
+  const confirmAndCreate = async () => {
+    if (!pendingConfirm) return;
+    setError(null);
+    const { targetId: tid, direction: dir, amount: confirmedAmt, note: confirmedNote, asDraft } = pendingConfirm;
+    const fn = dir === "deposit" ? deposit : withdraw;
+    const settlementType = dir === "deposit" ? "Settlement Deposit" : "Settlement Withdraw";
+    const fullNote = confirmedNote ? `${settlementType} — ${confirmedNote}` : settlementType;
     try {
       const res = await fn({
-        id: targetId,
-        amount: amt,
-        method,
-        mfs_type: ["bkash", "nagad", "rocket"].includes(method) ? mfsType : undefined,
-        note: note.trim(),
-        mfs_number: mfsNumber.trim() || undefined,
+        id: tid,
+        amount: confirmedAmt,
+        method: "manual",
+        note: fullNote,
         draft: asDraft || undefined,
       }).unwrap();
-      const label = direction === "deposit" ? "Deposit" : "Withdrawal";
       dispatch(
         pushToast({
           tone: "info",
           title: asDraft
             ? `Saved as draft · ${res.transaction.reference}`
-            : `${label} requested · ${res.transaction.reference}`,
+            : `${settlementType} requested · ${res.transaction.reference}`,
           body: asDraft
             ? `Stored in Transactions → Drafts (no balance moved).`
-            : `৳${amt.toLocaleString()} · pending approval.`,
+            : `৳${confirmedAmt.toLocaleString()} · pending approval.`,
         })
       );
       dispatch(
         notify({
           tone: "info",
-          title: `${label} pending`,
-          body: `${res.transaction.reference} · ৳${amt.toLocaleString()} awaiting review.`,
+          title: `${settlementType} pending`,
+          body: `${res.transaction.reference} · ৳${confirmedAmt.toLocaleString()} awaiting review.`,
         })
       );
-      onClose();
+      setPendingConfirm(null);
+      setCreatedTxn({
+        reference: res.transaction.reference,
+        amount: confirmedAmt,
+        typeLabel: settlementType,
+        asDraft,
+      });
     } catch (err: unknown) {
       const e = err as { data?: { error?: string }; status?: number };
       setError(e?.data?.error ?? "Could not submit this request.");
@@ -145,14 +149,153 @@ export function RequestDrawer({
 
   const available = target ? target.balance + target.credit_limit : 0;
 
+  const drawerTitle = createdTxn
+    ? "Settlement submitted"
+    : pendingConfirm
+      ? "Confirm settlement"
+      : "Settlement";
+  const drawerSubtitle = createdTxn
+    ? "Your settlement request has been recorded."
+    : pendingConfirm
+      ? "Review the details below. The transaction will be created only after you confirm."
+      : "Submit a settlement deposit or withdrawal request (no gateway connection). Stays pending until an admin approves it.";
+
   return (
     <Drawer
       open={open}
       onClose={onClose}
-      title="New request"
-      subtitle="Request a deposit or withdrawal. It stays pending until an admin approves it."
+      title={drawerTitle}
+      subtitle={drawerSubtitle}
     >
-      <form onSubmit={submit} className="space-y-4">
+      {createdTxn ? (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-center">
+            <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+              <Icon.Check width={22} height={22} />
+            </div>
+            <p className="text-[15px] font-semibold text-slate-900">
+              {createdTxn.asDraft ? "Saved as Draft" : "Settlement Request Submitted"}
+            </p>
+            <p className="mt-1 text-[12.5px] text-slate-600">
+              {createdTxn.asDraft
+                ? "You can submit it later from Transactions → Drafts."
+                : "Pending admin approval. Balance will update once approved."}
+            </p>
+          </div>
+
+          <div className="divide-y divide-line-soft rounded-xl border border-line bg-white text-[13px]">
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-slate-500">Reference</span>
+              <span className="font-mono font-semibold text-slate-900">{createdTxn.reference}</span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-slate-500">Type</span>
+              <span className="font-medium text-slate-900">{createdTxn.typeLabel}</span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-slate-500">Amount</span>
+              <span className="tnum font-mono font-semibold text-slate-900">
+                ৳{createdTxn.amount.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-slate-500">Status</span>
+              <span className="font-semibold text-amber-700">
+                {createdTxn.asDraft ? "Draft" : "Pending Approval"}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setCreatedTxn(null);
+                setPendingConfirm(null);
+                setAmount("");
+                setNote("");
+                setError(null);
+              }}
+              className="w-full"
+            >
+              New request
+            </Button>
+            <Button type="button" variant="primary" onClick={onClose} className="w-full">
+              Done
+            </Button>
+          </div>
+        </div>
+      ) : pendingConfirm ? (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-[12.5px] text-amber-900">
+            Please verify the settlement details below before creating the transaction.
+          </div>
+
+          <div className="divide-y divide-line-soft rounded-xl border border-line bg-white text-[13px]">
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-slate-500">Account</span>
+              <span className="font-medium text-slate-900">{pendingConfirm.targetName}</span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-slate-500">Type</span>
+              <span className="font-medium text-slate-900">
+                {pendingConfirm.direction === "deposit" ? "Settlement Deposit" : "Settlement Withdraw"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-slate-500">Amount</span>
+              <span className="tnum font-mono font-semibold text-slate-900">
+                ৳{pendingConfirm.amount.toLocaleString()}
+              </span>
+            </div>
+            {pendingConfirm.note && (
+              <div className="flex items-center justify-between gap-4 px-4 py-2.5">
+                <span className="shrink-0 text-slate-500">Note</span>
+                <span className="truncate text-right text-slate-700">{pendingConfirm.note}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-slate-500">Action</span>
+              <span className="font-semibold text-slate-900">
+                {pendingConfirm.asDraft ? "Save as Draft" : "Submit for Approval"}
+              </span>
+            </div>
+          </div>
+
+          {error && (
+            <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5">
+              <Icon.Alert width={16} height={16} className="mt-px shrink-0 text-rose-500" />
+              <p className="text-[12.5px] leading-5 text-rose-700">{error}</p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                setPendingConfirm(null);
+                setError(null);
+              }}
+              className="w-full"
+            >
+              Back
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              loading={busy}
+              onClick={confirmAndCreate}
+              className={cn("w-full", pendingConfirm.direction === "withdraw" && "bg-amber-600 hover:bg-amber-700")}
+            >
+              {pendingConfirm.asDraft ? "Confirm & Save Draft" : "Confirm & Create"}
+            </Button>
+          </div>
+        </div>
+      ) : (
+      <form onSubmit={(e) => review(e, false)} className="space-y-4">
         {/* Direction */}
         <div className="grid grid-cols-2 gap-2">
           {(["deposit", "withdraw"] as const).map((d) => (
@@ -195,17 +338,11 @@ export function RequestDrawer({
         )}
 
         {target && (
-          <div className="grid grid-cols-3 gap-2 rounded-lg border border-line bg-sunken/40 p-2.5 text-[11.5px]">
+          <div className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-sunken/40 p-2.5 text-[11.5px]">
             <div>
               <p className="text-slate-400">Balance</p>
               <p className="tnum font-semibold text-slate-900">
                 <Money amount={target.balance} />
-              </p>
-            </div>
-            <div>
-              <p className="text-slate-400">Held</p>
-              <p className="tnum font-semibold text-amber-700">
-                <Money amount={target.held} />
               </p>
             </div>
             <div>
@@ -233,76 +370,8 @@ export function RequestDrawer({
           />
         </Field>
 
-        <Field
-          label={direction === "withdraw" ? "Receiver MFS number" : "Agent / Partner MFS number"}
-          hint={direction === "withdraw" ? "destination number" : "links cash point"}
-          required={direction === "withdraw" && ["bkash", "nagad", "rocket"].includes(method)}
-        >
-          <Input
-            value={mfsNumber}
-            onChange={(e) => setMfsNumber(e.target.value)}
-            placeholder="017XXXXXXXX (bKash / Nagad / Rocket)"
-            className="font-mono"
-          />
-          {direction === "deposit" && mfsNumber.trim().length >= 5 && (
-            <div className="mt-1.5">
-              {lookupState.isFetching ? (
-                <p className="text-[12px] text-slate-400">Looking up cash point…</p>
-              ) : lookupState.isError ? (
-                <p className="text-[12px] font-medium text-rose-600">
-                  MFS number not registered or inactive.
-                </p>
-              ) : lookupState.data ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[12px]">
-                  <div className="flex items-center gap-2">
-                    <Badge
-                      className={MFS_PROVIDER_STYLE[lookupState.data.provider].cls}
-                      dot={MFS_PROVIDER_STYLE[lookupState.data.provider].dot}
-                    >
-                      {MFS_PROVIDER_STYLE[lookupState.data.provider].label}
-                    </Badge>
-                    <span className="rounded bg-white px-1.5 py-0.5 text-[10.5px] font-semibold uppercase text-slate-600 ring-1 ring-slate-200">
-                      {mfsTypeLabel(lookupState.data.account_type)}
-                    </span>
-                    <span className="font-semibold text-slate-900">
-                      {lookupState.data.owner_name}
-                    </span>
-                    <span className="capitalize text-slate-500">
-                      ({lookupState.data.owner_role})
-                    </span>
-                  </div>
-                  <span className="text-[11.5px] font-medium text-emerald-700">
-                    Mirror: {direction === "deposit" ? "−" : "+"}৳{(amt || 0).toLocaleString()}
-                  </span>
-                </div>
-              ) : null}
-            </div>
-          )}
-        </Field>
-
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Method / Operator" required>
-            <Select value={method} onChange={(e) => setMethod(e.target.value)}>
-              {METHODS.map((m) => (
-                <option key={m} value={m}>
-                  {m[0].toUpperCase() + m.slice(1)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {["bkash", "nagad", "rocket"].includes(method) && (
-            <Field label="MFS Type" required>
-              <Select value={mfsType} onChange={(e) => setMfsType(e.target.value as MFSType)}>
-                <option value="personal">{direction === "withdraw" ? "Personal (Send Money)" : "Personal"}</option>
-                {direction === "deposit" && <option value="merchant">Merchant</option>}
-                <option value="agent">{direction === "withdraw" ? "Agent (Cash In)" : "Agent"}</option>
-              </Select>
-            </Field>
-          )}
-        </div>
-
         <Field label="Note" hint="optional">
-          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reference, sender name…" />
+          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reference, payout details, or note…" />
         </Field>
 
         {error && (
@@ -319,19 +388,20 @@ export function RequestDrawer({
             loading={busy}
             className={cn("w-full", direction === "withdraw" && "bg-amber-600 hover:bg-amber-700")}
           >
-            {direction === "deposit" ? "Request deposit" : "Request withdrawal"}
+            {direction === "deposit" ? "Settlement Deposit" : "Settlement Withdraw"}
           </Button>
           <Button
             type="button"
             variant="secondary"
             loading={busy}
-            onClick={(e) => submit(e, true)}
+            onClick={(e) => review(e, true)}
             className="w-full"
           >
             Save as draft
           </Button>
         </div>
       </form>
+      )}
     </Drawer>
   );
 }

@@ -7,19 +7,20 @@ import { Icon, Logo } from "@/components/ui/Icons";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 
-type DocMode = "direct" | "h2h";
+type DocMode = "account" | "gateway" | "h2h" | "payouts";
 type DocAction =
+  | "h2h_balance"
+  | "h2h_rate_limits"
   | "hosted_initiate"
+  | "gateway_direct"
+  | "gateway_track"
   | "h2h_methods"
   | "h2h_initiate"
   | "h2h_submit"
   | "h2h_status"
-  | "h2h_withdraw"
+  | "h2h_txn_list"
   | "h2h_txn_status"
-  | "payment"
-  | "balance"
-  | "withdraw"
-  | "txn_status";
+  | "h2h_withdraw";
 type DocLang = "curl" | "node" | "php";
 
 interface EndpointDef {
@@ -43,33 +44,124 @@ interface ParamDef {
 
 const ENDPOINTS: EndpointDef[] = [
   {
-    id: "hosted_initiate",
-    mode: "direct",
-    method: "POST",
-    path: "/api/h2h/payments/initiate",
-    title: "Hosted Page: Create session",
+    id: "h2h_balance",
+    mode: "account",
+    method: "GET",
+    path: "/api/h2h/balance",
+    title: "Get Merchant Balance & Profile",
     summary:
-      "Universal Hosted Checkout: Create a payment session using your X-API-Key and redirect or iframe-embed the returned payment_path (/pay/{token}) in your merchant panel. Fails with 422 if no online MFS SIM is ready.",
+      "Retrieve the authenticated merchant's live balance, credit limit, available balance, and active mode (live or sandbox).",
+    params: [],
+    response: {
+      ok: true,
+      mode: "live",
+      merchant: {
+        id: 12,
+        public_id: "32055454",
+        name: "Acme Merchant",
+        email: "merchant@example.com",
+        balance: 48500,
+        credit_limit: 10000,
+        available: 58500,
+        is_active: true,
+      },
+    },
+  },
+  {
+    id: "h2h_rate_limits",
+    mode: "account",
+    method: "GET",
+    path: "/api/h2h/rate-limits",
+    title: "Get API & Browser Rate Limits",
+    summary:
+      "Check configured H2H API and browser checkout rate limit thresholds for your account.",
+    params: [],
+    response: {
+      ok: true,
+      api_enabled: true,
+      h2h_limit: 1200,
+      api_window_sec: 60,
+    },
+  },
+  {
+    id: "hosted_initiate",
+    mode: "gateway",
+    method: "POST",
+    path: "/api/h2h/gateway/create",
+    title: "Option 1 · Create (All Methods)",
+    summary:
+      "Customer sees all available online methods (bKash, Nagad, Rocket) & types on the Gateway page and picks one; a number is assigned via round-robin on click. On completed/pending/cancelled, redirects to success_url or redirect_url with ?token=...&reference=...&status=...&trx_id=....",
+    params: [
+      { name: "amount", type: "number", required: true, desc: "Whole number amount in BDT (must be >= 1)." },
+      { name: "reference", type: "string", required: false, desc: "Unique merchant order reference." },
+      { name: "note", type: "string", required: false, desc: "Order note or customer description." },
+      { name: "redirect_url", type: "string", required: false, desc: "Optional override (defaults to your saved merchant Redirect URL)." },
+      { name: "success_url", type: "string", required: false, desc: "Optional override (defaults to your saved merchant Success URL)." },
+      { name: "timeout_seconds", type: "number", required: false, desc: "Checkout timer in seconds (30–3600, default 600)." },
+    ],
+    body: {
+      amount: 1100,
+      reference: "ORDER-1001",
+      note: "Order #1001",
+    },
+    response: {
+      ok: true,
+      payment_url: "http://localhost:3000/pay/pay_9f8a7b6c5d4e",
+      payment: {
+        token: "pay_9f8a7b6c5d4e",
+        reference: "ORDER-1001",
+        amount: 1100,
+        status: "initiated",
+        test_mode: false,
+      },
+    },
+  },
+  {
+    id: "gateway_direct",
+    mode: "gateway",
+    method: "POST",
+    path: "/api/h2h/gateway/create",
+    title: "Option 2 · Create (Direct Method)",
+    summary:
+      "Pre-select method & mfs_type; a receiving number is assigned immediately via round-robin and payment_url opens directly on the Pay screen (supports Back to switch method, Cancel payment, and automatic redirect with status query params).",
     params: [
       { name: "amount", type: "number", required: true, desc: "Whole number amount in BDT (must be >= 1)." },
       { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
-      { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent." },
+      { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent (default: agent)." },
       { name: "reference", type: "string", required: false, desc: "Unique merchant order reference." },
       { name: "note", type: "string", required: false, desc: "Order note or customer description." },
-      { name: "redirect_url", type: "string", required: false, desc: "URL to redirect customer if checkout closes or times out." },
-      { name: "success_url", type: "string", required: false, desc: "URL hit via server POST and redirected to when payment succeeds." },
-      { name: "timeout_seconds", type: "number", required: false, desc: "Checkout timer in seconds (30–3600, default 600). Marks session pending on expiry." },
     ],
     body: {
       amount: 1100,
       method: "bkash",
       mfs_type: "agent",
-      reference: "ORDER-1001",
-      note: "Order #1001",
-      redirect_url: "https://yoursite.com/payment/return",
-      success_url: "https://yoursite.com/payment/success",
-      timeout_seconds: 600,
+      reference: "ORDER-1002",
+      note: "Order #1002",
     },
+    response: {
+      ok: true,
+      payment_url: "http://localhost:3000/pay/pay_9f8a7b6c5d4e",
+      payment: {
+        token: "pay_9f8a7b6c5d4e",
+        reference: "ORDER-1002",
+        amount: 1100,
+        method: "bkash",
+        mfs_type: "agent",
+        mfs_number: "017XXXXXXXX",
+        status: "initiated",
+        test_mode: false,
+      },
+    },
+  },
+  {
+    id: "gateway_track",
+    mode: "gateway",
+    method: "GET",
+    path: "/api/h2h/payments/{token}",
+    title: "Payment Gateway: Track Status",
+    summary:
+      "Track Payment Gateway status and details using payment token, order reference, or trx_id.",
+    params: [],
     response: {
       ok: true,
       payment: {
@@ -79,9 +171,10 @@ const ENDPOINTS: EndpointDef[] = [
         method: "bkash",
         mfs_type: "agent",
         mfs_number: "017XXXXXXXX",
-        status: "initiated",
+        from_number: "01711111111",
+        status: "completed",
+        trx_id: "TRX987654321",
         test_mode: false,
-        payment_path: "/pay/pay_9f8a7b6c5d4e",
       },
     },
   },
@@ -125,6 +218,8 @@ const ENDPOINTS: EndpointDef[] = [
       { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
       { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent." },
       { name: "mfs_number", type: "string", required: false, desc: "Optional specific online number from GET /api/h2h/methods." },
+      { name: "from_number", type: "string", required: false, desc: "Customer sender MFS mobile number." },
+      { name: "trx_id", type: "string", required: false, desc: "Optional MFS transaction ID (also accepts transaction_id) to verify immediately." },
       { name: "reference", type: "string", required: false, desc: "Unique merchant order reference." },
       { name: "note", type: "string", required: false, desc: "Order note or customer description." },
     ],
@@ -132,6 +227,8 @@ const ENDPOINTS: EndpointDef[] = [
       amount: 1100,
       method: "bkash",
       mfs_type: "agent",
+      from_number: "01711111111",
+      trx_id: "TRX987654321",
       reference: "ORDER-1001",
       note: "Order #1001",
     },
@@ -144,10 +241,10 @@ const ENDPOINTS: EndpointDef[] = [
         method: "bkash",
         mfs_type: "agent",
         mfs_number: "017XXXXXXXX",
-        status: "initiated",
+        from_number: "01711111111",
+        status: "verifying",
+        trx_id: "TRX987654321",
         test_mode: false,
-        merchant_name: "Acme Merchant",
-        payment_path: "/pay/pay_9f8a7b6c5d4e",
       },
     },
   },
@@ -158,15 +255,18 @@ const ENDPOINTS: EndpointDef[] = [
     path: "/api/h2h/payments/submit",
     title: "H2H: Submit TrxID",
     summary:
-      "Host-to-Host: Submit the customer's MFS Transaction ID (TrxID) collected on your own UI to verify and complete the payment.",
+      "Host-to-Host: Submit or update the customer's TrxID (and optionally amount / from_number) under the session token while the payment is not yet completed.",
     params: [
       { name: "token", type: "string", required: false, desc: "Payment token from initiate (required if reference is omitted)." },
       { name: "reference", type: "string", required: false, desc: "Payment reference (alternative to token)." },
-      { name: "trx_id", type: "string", required: true, desc: "Customer's MFS Transaction ID (TrxID)." },
+      { name: "trx_id", type: "string", required: false, desc: "Customer's MFS Transaction ID (required if not already set on session)." },
+      { name: "amount", type: "number", required: false, desc: "Optional updated whole-number amount in BDT while status is not completed." },
+      { name: "from_number", type: "string", required: false, desc: "Optional updated customer sender MFS number." },
     ],
     body: {
       token: "pay_9f8a7b6c5d4e",
       trx_id: "TRX987654321",
+      amount: 1100,
     },
     response: {
       ok: true,
@@ -190,7 +290,7 @@ const ENDPOINTS: EndpointDef[] = [
     path: "/api/h2h/payments/{token}",
     title: "H2H: Check status",
     summary:
-      "Host-to-Host: Query live payment status and details by token or reference.",
+      "Host-to-Host: Trace live payment status and details by payment token, reference, or trx_id.",
     params: [],
     response: {
       ok: true,
@@ -209,7 +309,7 @@ const ENDPOINTS: EndpointDef[] = [
   },
   {
     id: "h2h_withdraw",
-    mode: "h2h",
+    mode: "payouts",
     method: "POST",
     path: "/api/h2h/withdrawals",
     title: "H2H: Request withdrawal",
@@ -232,7 +332,6 @@ const ENDPOINTS: EndpointDef[] = [
     response: {
       ok: true,
       balance: 46000,
-      held: 2537.5,
       transaction: {
         id: 1043,
         reference: "WDL-261213-000105",
@@ -248,8 +347,35 @@ const ENDPOINTS: EndpointDef[] = [
     },
   },
   {
+    id: "h2h_txn_list",
+    mode: "payouts",
+    method: "GET",
+    path: "/api/h2h/transactions?limit=50",
+    title: "List Merchant Transactions",
+    summary:
+      "List recent merchant transactions (in sandbox mode, returns isolated sandbox deposits and withdrawals).",
+    params: [],
+    response: {
+      ok: true,
+      mode: "live",
+      transactions: [
+        {
+          id: 1043,
+          reference: "WDL-261213-000105",
+          kind: "withdrawal",
+          status: "completed",
+          amount: 2500,
+          method: "bkash",
+          mfs_type: "personal",
+          mfs_number: "01711111111",
+          created_at: "2026-12-13T15:30:00Z",
+        },
+      ],
+    },
+  },
+  {
     id: "h2h_txn_status",
-    mode: "h2h",
+    mode: "payouts",
     method: "GET",
     path: "/api/h2h/transactions/{reference}",
     title: "H2H: Track withdrawal / txn status",
@@ -273,157 +399,40 @@ const ENDPOINTS: EndpointDef[] = [
       },
     },
   },
-  {
-    id: "payment",
-    mode: "direct",
-    method: "POST",
-    path: "/api/users/{merchant_id}/deposit",
-    title: "Create payment",
-    summary:
-      "Initiate a bKash, Nagad, or Rocket deposit request for a merchant account. Returns a unique reference and fee calculation.",
-    params: [
-      { name: "amount", type: "number", required: true, desc: "Payment amount in BDT (must be > 0)." },
-      { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
-      { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent." },
-      { name: "mfs_number", type: "string", required: false, desc: "Customer or cash-point mobile number." },
-      { name: "note", type: "string", required: false, desc: "Order reference or customer note." },
-      { name: "draft", type: "boolean", required: false, desc: "If true, parks payment as draft without queuing." },
-    ],
-    body: {
-      amount: 1100,
-      method: "bkash",
-      mfs_type: "agent",
-      mfs_number: "01700000000",
-      note: "INV-2026-001 · John Doe",
-      draft: false,
-    },
-    response: {
-      ok: true,
-      transaction: {
-        id: 1042,
-        reference: "DEP-261212-000104",
-        kind: "deposit",
-        status: "pending",
-        amount: 1100,
-        method: "bkash",
-        mfs_type: "agent",
-        charge_amount: 16.5,
-        created_at: "2026-12-12T14:30:00Z",
-      },
-    },
-  },
-  {
-    id: "balance",
-    mode: "direct",
-    method: "GET",
-    path: "/api/auth/me",
-    title: "Check merchant balance",
-    summary:
-      "Retrieve the authenticated merchant's live settled balance, held funds, credit limit, and account status.",
-    params: [],
-    response: {
-      user: {
-        id: 12,
-        name: "Acme Merchant",
-        role: "merchant",
-        balance: 48500,
-        held: 1500,
-        credit_limit: 10000,
-        is_active: true,
-      },
-    },
-  },
-  {
-    id: "withdraw",
-    mode: "direct",
-    method: "POST",
-    path: "/api/users/{merchant_id}/withdraw",
-    title: "Create payout / withdraw",
-    summary:
-      "Request a payout from your settled merchant balance to a registered bKash, Nagad, or Rocket number.",
-    params: [
-      { name: "amount", type: "number", required: true, desc: "Payout amount in BDT." },
-      { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
-      { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent." },
-      { name: "mfs_number", type: "string", required: false, desc: "Destination mobile money number." },
-      { name: "note", type: "string", required: false, desc: "Internal payout reference." },
-    ],
-    body: {
-      amount: 2500,
-      method: "nagad",
-      mfs_type: "personal",
-      mfs_number: "01800000000",
-      note: "Payout #509",
-    },
-    response: {
-      ok: true,
-      transaction: {
-        id: 1043,
-        reference: "WDL-261212-000105",
-        kind: "withdrawal",
-        status: "processing",
-        amount: 2500,
-        charge_amount: 37.5,
-        method: "nagad",
-        mfs_type: "personal",
-        mfs_number: "01800000000",
-        created_at: "2026-12-12T14:32:00Z",
-      },
-    },
-  },
-  {
-    id: "txn_status",
-    mode: "direct",
-    method: "GET",
-    path: "/api/transactions?q={reference}",
-    title: "Track withdrawal / txn status",
-    summary:
-      "Check live status of a withdrawal or deposit by reference (processing → completed / rejected) using your Bearer token.",
-    params: [],
-    response: {
-      transactions: [
-        {
-          id: 1043,
-          reference: "WDL-261212-000105",
-          kind: "withdrawal",
-          status: "completed",
-          amount: 2500,
-          charge_amount: 37.5,
-          method: "nagad",
-          mfs_type: "personal",
-          mfs_number: "01800000000",
-          review_note: "Auto-verified payout · TrxID: CJK9823410",
-        },
-      ],
-    },
-  },
 ];
 
 const WEBHOOK_SAMPLE = `{
+  "id": "evt_9a8b7c6d5e4f3a2b",
   "event": "deposit.completed",
-  "delivered_at": "2026-12-12T14:30:00Z",
+  "mode": "sandbox",
+  "test": true,
+  "authorized_key": "auth_test_0012...",
+  "delivered_at": "2026-12-14T03:00:00Z",
   "data": {
-    "reference": "DEP-261212-000104",
-    "merchant_id": 12,
+    "token": "pay_9f8a7b6c5d4e",
+    "reference": "GW-SANDBOX-1001",
     "amount": 1100,
-    "charge_amount": 16.5,
     "method": "bkash",
     "mfs_type": "agent",
-    "balance_after": 49583.5
+    "mfs_number": "01700000001",
+    "trx_id": "TRXSUCCESS",
+    "status": "completed",
+    "test_mode": true
   }
 }`;
 
 const ERROR_CODES = [
   { code: "200 / 201", label: "OK", desc: "Request succeeded and resource was returned or created." },
   { code: "400", label: "Bad Request", desc: "Missing required fields or invalid amount/channel format." },
-  { code: "401", label: "Unauthorized", desc: "Invalid or missing Bearer token / client key." },
+  { code: "401", label: "Unauthorized", desc: "Invalid, missing, or mode-mismatched X-Public-Key / X-API-Key headers." },
   { code: "403", label: "Forbidden", desc: "Account inactive, KYC unverified, or insufficient permissions." },
   { code: "422", label: "Unprocessable", desc: "No online MFS SIM is ready for the requested channel, or insufficient available balance for withdrawal." },
 ];
 
 export default function PublicDevelopersPage() {
   const { token, hydrated } = useAppSelector((s) => s.auth);
-  const [docMode, setDocMode] = useState<DocMode>("direct");
+  const [docMode, setDocMode] = useState<DocMode>("gateway");
+  const [docEnv, setDocEnv] = useState<"live" | "sandbox">("live");
   const [docAction, setDocAction] = useState<DocAction>("hosted_initiate");
   const [docLang, setDocLang] = useState<DocLang>("curl");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -438,13 +447,29 @@ export default function PublicDevelopersPage() {
   };
   const baseUrl = "https://gateway.yourdomain.com";
 
-  const isH2H = activeEp.id.startsWith("h2h_") || activeEp.id === "hosted_initiate";
+  const isH2H = true;
+  const pubKeyExample =
+    docEnv === "sandbox" ? "pk_test_your_publishable_key" : "pk_live_your_publishable_key";
+  const secKeyExample =
+    docEnv === "sandbox" ? "sk_test_your_secret_key" : "sk_live_your_secret_key";
+
+  const sampleResponse = (() => {
+    if (docEnv !== "sandbox") return activeEp.response;
+    const raw = activeEp.response as Record<string, unknown>;
+    if (raw && typeof raw.payment === "object" && raw.payment !== null) {
+      return {
+        ...raw,
+        payment: { ...(raw.payment as Record<string, unknown>), test_mode: true },
+      };
+    }
+    return activeEp.response;
+  })();
 
   const snippet = (() => {
     if (docLang === "curl") {
       const authLines = isH2H
-        ? `  -H "X-API-Key: sk_live_your_secret_key"`
-        : `  -H "Authorization: Bearer sk_live_your_secret_key" \\\n  -H "X-Client-Key: pk_live_your_publishable_key"`;
+        ? `  -H "X-Public-Key: ${pubKeyExample}" \\\n  -H "X-API-Key: ${secKeyExample}"`
+        : `  -H "Authorization: Bearer ${secKeyExample}" \\\n  -H "X-Client-Key: ${pubKeyExample}"`;
       if (activeEp.method === "GET") {
         return `curl -X GET "${baseUrl}${activeEp.path}" \\\n${authLines}`;
       }
@@ -452,8 +477,8 @@ export default function PublicDevelopersPage() {
     }
     if (docLang === "node") {
       const authObj = isH2H
-        ? `    "X-API-Key": "sk_live_your_secret_key",`
-        : `    "Authorization": "Bearer sk_live_your_secret_key",\n    "X-Client-Key": "pk_live_your_publishable_key",`;
+        ? `    "X-Public-Key": "${pubKeyExample}",\n    "X-API-Key": "${secKeyExample}",`
+        : `    "Authorization": "Bearer ${secKeyExample}",\n    "X-Client-Key": "${pubKeyExample}",`;
       if (activeEp.method === "GET") {
         return `const res = await fetch("${baseUrl}${activeEp.path}", {
   method: "GET",
@@ -474,8 +499,8 @@ ${authObj}
 const data = await res.json();`;
     }
     const phpAuth = isH2H
-      ? `    "X-API-Key: sk_live_your_secret_key",`
-      : `    "Authorization: Bearer sk_live_your_secret_key",\n    "X-Client-Key: pk_live_your_publishable_key",`;
+      ? `    "X-Public-Key: ${pubKeyExample}",\n    "X-API-Key: ${secKeyExample}",`
+      : `    "Authorization: Bearer ${secKeyExample}",\n    "X-Client-Key: ${pubKeyExample}",`;
     if (activeEp.method === "GET") {
       return `$ch = curl_init("${baseUrl}${activeEp.path}");
 curl_setopt_array($ch, [
@@ -623,26 +648,26 @@ $response = json_decode(curl_exec($ch), true);`;
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <button
                 type="button"
-                onClick={() => switchMode("direct")}
+                onClick={() => switchMode("gateway")}
                 className="text-left cursor-pointer"
               >
                 <Card
                   className={cn(
                     "h-full p-5 transition-all",
-                    docMode === "direct"
+                    docMode === "gateway"
                       ? "border-brand-300 ring-2 ring-brand-500/15"
                       : "hover:border-slate-300"
                   )}
                 >
                   <Badge className="mb-2 bg-brand-50 text-brand-700 ring-brand-600/15">
-                    Mode 1 · Direct Payment (Hosted Page)
+                    Mode 1 · Payment Gateway
                   </Badge>
                   <h3 className="text-[15.5px] font-semibold text-slate-900">
-                    Universal Merchant Payment Page
+                    Universal Payment Gateway Page
                   </h3>
                   <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600">
-                    Create a session via <code className="font-mono text-slate-800">POST /api/h2h/payments/initiate</code>{" "}
-                    and redirect or embed <code className="font-mono text-slate-800">/pay/&#123;token&#125;</code> inside your merchant panel.
+                    Create a payment via <code className="font-mono text-slate-800">POST /api/h2h/gateway/create</code>{" "}
+                    and redirect to <code className="font-mono text-slate-800">payment_url</code> (<code className="font-mono text-slate-800">/pay/&#123;token&#125;</code>).
                   </p>
                 </Card>
               </button>
@@ -676,18 +701,60 @@ $response = json_decode(curl_exec($ch), true);`;
             {/* 1. Authentication */}
             <section id="authentication" className="scroll-mt-22">
               <Card className="p-5 sm:p-6">
-                <h2 className="text-[18px] font-semibold text-slate-900">
-                  1. Authentication
-                </h2>
-                <p className="mt-1.5 text-[13.5px] leading-relaxed text-slate-600">
-                  Every API request must include your merchant <strong className="text-slate-800">Secret Key</strong> in
-                  the <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">Authorization</code> header
-                  and your <strong className="text-slate-800">Publishable Key</strong> in{" "}
-                  <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">X-Client-Key</code>.
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-[18px] font-semibold text-slate-900">
+                    1. Authentication
+                  </h2>
+                  <div className="inline-flex rounded-xl border border-line bg-sunken/70 p-1">
+                    {(
+                      [
+                        { id: "live", label: "Live Mode" },
+                        { id: "sandbox", label: "Sandbox Mode" },
+                      ] as const
+                    ).map((env) => (
+                      <button
+                        key={env.id}
+                        type="button"
+                        onClick={() => setDocEnv(env.id)}
+                        className={cn(
+                          "cursor-pointer rounded-lg px-3 py-1 text-[12px] font-semibold transition-all",
+                          docEnv === env.id
+                            ? env.id === "sandbox"
+                              ? "bg-amber-50 text-amber-800 shadow-xs"
+                              : "bg-white text-slate-900 shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        )}
+                      >
+                        {env.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="mt-2 text-[13.5px] leading-relaxed text-slate-600">
+                  Every H2H API request must include <strong className="text-slate-800">both</strong> your{" "}
+                  <strong className="text-slate-800">Publishable Key</strong> in{" "}
+                  <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">X-Public-Key</code> and
+                  your <strong className="text-slate-800">Secret Key</strong> in{" "}
+                  <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px]">X-API-Key</code>. Both keys
+                  must belong to the same mode (both <code className="font-mono text-[12px]">live</code> or both{" "}
+                  <code className="font-mono text-[12px]">sandbox</code>).
                 </p>
+                {docEnv === "sandbox" && (
+                  <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[12.5px] leading-relaxed text-amber-900">
+                    <strong>Sandbox Mode:</strong> Use <code className="font-mono font-semibold">pk_test_...</code> +{" "}
+                    <code className="font-mono font-semibold">sk_test_...</code>. Use{" "}
+                    <code className="font-mono font-semibold">TRXSUCCESS</code> to simulate a successful payment
+                    (credits your <strong>Sandbox Wallet</strong>),{" "}
+                    <code className="font-mono font-semibold">TRXFAIL</code> to simulate a rejected/failed payment, or
+                    any other TrxID (e.g. <code className="font-mono font-semibold">TRXPENDING</code>) to simulate a{" "}
+                    <strong>pending</strong> unconfirmed payment. Webhooks include{" "}
+                    <code className="font-mono">&quot;mode&quot;: &quot;sandbox&quot;</code> and{" "}
+                    <code className="font-mono">&quot;test&quot;: true</code>.
+                  </div>
+                )}
                 <div className="h-scroll mt-4 overflow-x-auto rounded-xl bg-slate-900 p-4 text-[12px] leading-relaxed text-slate-100">
-                  <pre className="font-mono whitespace-pre">{`Authorization: Bearer sk_live_your_secret_key
-X-Client-Key: pk_live_your_publishable_key
+                  <pre className="font-mono whitespace-pre">{`X-Public-Key: ${pubKeyExample}
+X-API-Key: ${secKeyExample}
 Content-Type: application/json`}</pre>
                 </div>
               </Card>
@@ -701,36 +768,34 @@ Content-Type: application/json`}</pre>
                     2. API Endpoints
                   </h2>
                   <p className="mt-1 text-[13.5px] text-slate-500">
-                    Switch between Direct Payment and H2H tabs to inspect parameters and examples.
+                    Select a category tab to inspect endpoints, parameters, and live/sandbox examples.
                   </p>
                 </div>
 
-                {/* Top-Level Mode Tabs */}
-                <div className="inline-flex rounded-xl border border-line bg-sunken/70 p-1">
-                  <button
-                    type="button"
-                    onClick={() => switchMode("direct")}
-                    className={cn(
-                      "cursor-pointer rounded-lg px-3.5 py-1.5 text-[12.5px] font-semibold transition-all",
-                      docMode === "direct"
-                        ? "bg-white text-brand-700 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    )}
-                  >
-                    Direct Payment
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => switchMode("h2h")}
-                    className={cn(
-                      "cursor-pointer rounded-lg px-3.5 py-1.5 text-[12.5px] font-semibold transition-all",
-                      docMode === "h2h"
-                        ? "bg-white text-emerald-700 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    )}
-                  >
-                    H2H API
-                  </button>
+                {/* Top-Level Mode Tabs (mirrors Postman collection folders) */}
+                <div className="inline-flex flex-wrap rounded-xl border border-line bg-sunken/70 p-1">
+                  {(
+                    [
+                      { id: "account", label: "Account & Keys" },
+                      { id: "gateway", label: "Payment Gateway" },
+                      { id: "h2h", label: "H2H Payments" },
+                      { id: "payouts", label: "Transactions & Payouts" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => switchMode(tab.id)}
+                      className={cn(
+                        "cursor-pointer rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-all",
+                        docMode === tab.id
+                          ? "bg-white text-brand-700 shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -864,7 +929,7 @@ Content-Type: application/json`}</pre>
                       <button
                         type="button"
                         onClick={() =>
-                          copy("resp", JSON.stringify(activeEp.response, null, 2))
+                          copy("resp", JSON.stringify(sampleResponse, null, 2))
                         }
                         className="cursor-pointer text-[11.5px] font-medium text-brand-600 hover:underline"
                       >
@@ -873,7 +938,7 @@ Content-Type: application/json`}</pre>
                     </div>
                     <div className="h-scroll overflow-x-auto rounded-xl bg-slate-900 p-4 text-[12px] leading-relaxed text-emerald-300">
                       <pre className="font-mono whitespace-pre">
-                        {JSON.stringify(activeEp.response, null, 2)}
+                        {JSON.stringify(sampleResponse, null, 2)}
                       </pre>
                     </div>
                   </div>

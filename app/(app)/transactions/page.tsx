@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/primitives";
 import { Money } from "@/components/ui/preview";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
-import { cn, mfsTypeLabel, roleStyle, timeAgo } from "@/lib/cn";
+import { cn, formatDate, formatTime, mfsTypeLabel, roleStyle, timeAgo } from "@/lib/cn";
 
 const KIND_LABEL: Record<TxnKind, string> = {
   deposit: "Deposit",
@@ -64,6 +64,9 @@ const UNKNOWN_STATUS: StatusStyle = {
 };
 
 type StatusTabValue = TxnStatus | "" | "live";
+type KindFilter = TxnKind | "settlement" | "settlement_deposit" | "settlement_withdraw" | "";
+
+const isSettlementTxn = (t: BalanceTransaction) => Boolean(t.note?.startsWith("Settlement"));
 
 const FILTER_CACHE_KEY = "ng_transactions_filters_v1";
 
@@ -89,7 +92,7 @@ export default function TransactionsPage() {
 
   // Filters (persisted to localStorage so the last selected filter stays active)
   const [statusF, setStatusF] = useState<StatusTabValue>("");
-  const [kind, setKind] = useState<TxnKind | "">("");
+  const [kind, setKind] = useState<KindFilter>("");
   const [txnType, setTxnType] = useState<"credit" | "debit" | "">("");
   const [roleF, setRoleF] = useState("");
   const [methodF, setMethodF] = useState("");
@@ -107,7 +110,7 @@ export default function TransactionsPage() {
         if (raw) {
           const saved = JSON.parse(raw) as Partial<{
             statusF: StatusTabValue;
-            kind: TxnKind | "";
+            kind: KindFilter;
             txnType: "credit" | "debit" | "";
             roleF: string;
             methodF: string;
@@ -281,7 +284,15 @@ export default function TransactionsPage() {
 
     return all.filter((t) => {
       if (statusF && statusF !== "live" && t.status !== statusF) return false;
-      if (kind && t.kind !== kind) return false;
+      if (kind === "settlement") {
+        if (!isSettlementTxn(t)) return false;
+      } else if (kind === "settlement_deposit") {
+        if (!isSettlementTxn(t) || t.kind !== "deposit") return false;
+      } else if (kind === "settlement_withdraw") {
+        if (!isSettlementTxn(t) || t.kind !== "withdrawal") return false;
+      } else if (kind && t.kind !== kind) {
+        return false;
+      }
       if (txnType && t.type !== txnType) return false;
       if (roleF && t.user_role !== roleF) return false;
       if (methodF && t.method.toLowerCase() !== methodF) return false;
@@ -410,7 +421,7 @@ export default function TransactionsPage() {
                 icon={<Icon.Plus width={16} height={16} />}
                 onClick={() => setRequestOpen(true)}
               >
-                New request
+                Settlement
               </Button>
             </div>
           ) : undefined
@@ -495,8 +506,11 @@ export default function TransactionsPage() {
 
           {filtersOpen && (
             <div className="mt-3 grid grid-cols-1 gap-2 border-t border-line-soft pt-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7">
-              <Select value={kind} onChange={(e) => setKind(e.target.value as TxnKind | "")} aria-label="Kind">
+              <Select value={kind} onChange={(e) => setKind(e.target.value as KindFilter)} aria-label="Kind">
                 <option value="">All kinds</option>
+                <option value="settlement">Settlement (All)</option>
+                <option value="settlement_deposit">Settlement Deposit</option>
+                <option value="settlement_withdraw">Settlement Withdraw</option>
                 <option value="deposit">Deposit</option>
                 <option value="withdrawal">Withdrawal</option>
                 <option value="adjustment">Adjustment</option>
@@ -577,7 +591,7 @@ export default function TransactionsPage() {
               filtersActive ? (
                 <Button onClick={clearFilters}>Clear filters</Button>
               ) : canCreate ? (
-                <Button variant="primary" onClick={() => setRequestOpen(true)}>New request</Button>
+                <Button variant="primary" onClick={() => setRequestOpen(true)}>Settlement</Button>
               ) : undefined
             }
           />
@@ -592,6 +606,7 @@ export default function TransactionsPage() {
                   <th className="px-3 py-3 text-right">Amount</th>
                   <th className="px-3 py-3 text-right">Charges &amp; Profit</th>
                   <th className="px-3 py-3 text-right">Balance</th>
+                  <th className="px-3 py-3">Created At</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
@@ -649,7 +664,11 @@ export default function TransactionsPage() {
                         <div className="flex items-center gap-2 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-800">
                             <span className={cn("h-1.5 w-1.5 rounded-full", t.type === "credit" ? "bg-emerald-500" : "bg-amber-500")} />
-                            {KIND_LABEL[t.kind] ?? t.kind}
+                            {t.note?.startsWith("Settlement")
+                              ? t.kind === "deposit"
+                                ? "Settlement Deposit"
+                                : "Settlement Withdraw"
+                              : KIND_LABEL[t.kind] ?? t.kind}
                           </span>
                           <span
                             className={cn(
@@ -660,11 +679,16 @@ export default function TransactionsPage() {
                             {t.type}
                           </span>
                         </div>
-                        {t.note && (
-                          <p className="mt-0.5 max-w-[170px] truncate text-[11.5px] text-slate-400" title={t.note}>
-                            {t.note}
-                          </p>
-                        )}
+                        {(() => {
+                          const cleanNote = (t.note ?? "")
+                            .replace(/^Settlement (?:Deposit|Withdraw)\s*(?:—\s*)?/i, "")
+                            .trim();
+                          return cleanNote ? (
+                            <p className="mt-0.5 max-w-[180px] truncate text-[11.5px] text-slate-400" title={cleanNote}>
+                              {cleanNote}
+                            </p>
+                          ) : null;
+                        })()}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right">
                         <span className={cn("tnum text-[13.5px] font-semibold", t.type === "credit" ? "text-emerald-700" : "text-amber-700")}>
@@ -725,17 +749,19 @@ export default function TransactionsPage() {
                         </span>
                         <p className="tnum mt-0.5 text-[11px] text-slate-400">
                           from <Money amount={t.balance_before ?? 0} />
-                          {t.held_after > 0 && (
-                            <> · held <Money amount={t.held_after} /></>
-                          )}
                         </p>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3">
+                      <td className="whitespace-nowrap px-3 py-2.5">
+                        <p className="text-[12.5px] font-medium text-slate-700">{formatDate(t.created_at)}</p>
+                        <p className="text-[11px] text-slate-400">
+                          {formatTime(t.created_at)} · {timeAgo(t.created_at)}
+                        </p>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5">
                         <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ring-1 ring-inset", st.cls)}>
                           <span className={cn("h-1.5 w-1.5 rounded-full", st.dot)} />
                           {st.label}
                         </span>
-                        <p className="mt-0.5 text-[11px] text-slate-400">{timeAgo(t.created_at)}</p>
                       </td>
                       <td className="px-4 py-3 text-right">
                         {(() => {
@@ -868,17 +894,11 @@ export default function TransactionsPage() {
               {loadingReviewUser && !reviewUser ? (
                 <p className="text-[12px] text-slate-400">Checking live balance…</p>
               ) : reviewUser ? (
-                <div className="grid grid-cols-2 gap-2 text-[12px]">
+                <div className="grid grid-cols-3 gap-2 text-[12px]">
                   <div className="rounded-lg bg-white p-2.5 border border-line-soft">
                     <p className="text-[11px] text-slate-400">Current Balance</p>
                     <p className="tnum font-semibold text-slate-900">
                       <Money amount={reviewUser.balance} />
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-white p-2.5 border border-line-soft">
-                    <p className="text-[11px] text-slate-400">Held (Pending)</p>
-                    <p className="tnum font-semibold text-amber-700">
-                      <Money amount={reviewUser.held} />
                     </p>
                   </div>
                   <div className="rounded-lg bg-white p-2.5 border border-line-soft">
@@ -999,19 +1019,11 @@ export default function TransactionsPage() {
       >
         <form onSubmit={submitReject} className="space-y-4">
           {reviewUser && rejectTarget && (
-            <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-sunken/40 p-3 text-[12px]">
-              <div>
-                <p className="text-[11px] text-slate-400">Current Balance</p>
-                <p className="tnum font-semibold text-slate-900">
-                  <Money amount={reviewUser.balance} />
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-400">Held (Pending)</p>
-                <p className="tnum font-semibold text-amber-700">
-                  <Money amount={reviewUser.held} />
-                </p>
-              </div>
+            <div className="rounded-xl border border-line bg-sunken/40 p-3 text-[12px]">
+              <p className="text-[11px] text-slate-400">Current Balance</p>
+              <p className="tnum font-semibold text-slate-900">
+                <Money amount={reviewUser.balance} />
+              </p>
             </div>
           )}
           <Field label="Rejection reason" hint="optional">

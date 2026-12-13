@@ -317,7 +317,7 @@ export default function OverviewPage() {
 
   return (
     <>
-      {canRequestMove && (
+      {canRequestMove && user.role !== "merchant" && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white px-4 py-3 shadow-card">
           <div>
             <p className="text-[13.5px] font-semibold text-slate-900">
@@ -584,7 +584,7 @@ export default function OverviewPage() {
           )}
         </div>
       </div>
-      {canRequestMove && (
+      {canRequestMove && user.role !== "merchant" && (
         <>
           <RequestDrawer
             open={reqOpen}

@@ -47,8 +47,6 @@ export default function AccountPage() {
 
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(user?.name ?? "");
-  const [redirectUrlInput, setRedirectUrlInput] = useState(user?.redirect_url ?? "");
-  const [successUrlInput, setSuccessUrlInput] = useState(user?.success_url ?? "");
 
   const [curPass, setCurPass] = useState("");
   const [newPass, setNewPass] = useState("");
@@ -216,8 +214,13 @@ export default function AccountPage() {
               {rs.label}
             </Badge>
           </div>
-          <p className="mt-2 font-mono text-[20px] font-bold tracking-tight text-slate-900">
-            #{user.id}
+          <p
+            className={cn(
+              "mt-2 font-mono font-bold tracking-tight text-slate-900 select-all",
+              user.uuid ? "text-[13.5px] leading-snug break-all" : "text-[20px]"
+            )}
+          >
+            {user.uuid || `#${user.id}`}
           </p>
           <p className="mt-0.5 text-[11.5px] text-slate-400">
             {user.is_active ? "Active account" : "Account disabled"} · Joined {formatDate(user.created_at)}
@@ -230,7 +233,7 @@ export default function AccountPage() {
             ৳{(user.balance ?? 0).toLocaleString()}
           </p>
           <p className="mt-0.5 text-[11.5px] text-slate-400">
-            Held: <span className="font-mono text-slate-600">৳{(user.held ?? 0).toLocaleString()}</span>
+            Live settled balance
           </p>
         </Card>
 
@@ -357,7 +360,7 @@ export default function AccountPage() {
 
             <dl className="grid grid-cols-1 gap-px border-t border-line-soft bg-line-soft sm:grid-cols-3">
               {[
-                ["Account ID", `#${user.id}`],
+                ["Account ID", user.uuid || `#${user.id}`],
                 ["Role", rs.label],
                 ["Email", user.email],
                 ["Status", user.is_active ? "Active" : "Disabled"],
@@ -378,6 +381,7 @@ export default function AccountPage() {
                   <dd
                     className={cn(
                       "mt-0.5 text-[13.5px] font-medium",
+                      k === "Account ID" && "font-mono text-[12.5px] break-all select-all",
                       k === "Status" && !user.is_active
                         ? "text-rose-600"
                         : "text-slate-900"
@@ -439,71 +443,6 @@ export default function AccountPage() {
               </div>
             )}
           </Card>
-
-          {user.role === "merchant" && (
-            <Card>
-              <CardHeader
-                title="Checkout Redirect & Success URLs"
-                subtitle="Default URLs used when a payment session completes or closes"
-              />
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    await updateProfile({
-                      redirect_url: redirectUrlInput.trim(),
-                      success_url: successUrlInput.trim(),
-                    }).unwrap();
-                    dispatch(
-                      pushToast({
-                        tone: "success",
-                        title: "Checkout URLs saved",
-                        body: "Default redirect and success URLs updated.",
-                      })
-                    );
-                    refetch();
-                  } catch {
-                    dispatch(
-                      pushToast({
-                        tone: "danger",
-                        title: "Save failed",
-                        body: "Could not save checkout URLs.",
-                      })
-                    );
-                  }
-                }}
-                className="space-y-3 p-5"
-              >
-                <Field
-                  label="Default Redirect URL"
-                  hint="used when checkout closes or times out without its own redirect_url"
-                >
-                  <Input
-                    value={redirectUrlInput}
-                    onChange={(e) => setRedirectUrlInput(e.target.value)}
-                    placeholder="https://yoursite.com/payment/return"
-                    className="font-mono text-[13px]"
-                  />
-                </Field>
-                <Field
-                  label="Default Success URL"
-                  hint="called and redirected to when a payment succeeds"
-                >
-                  <Input
-                    value={successUrlInput}
-                    onChange={(e) => setSuccessUrlInput(e.target.value)}
-                    placeholder="https://yoursite.com/payment/success"
-                    className="font-mono text-[13px]"
-                  />
-                </Field>
-                <div className="flex items-center justify-end gap-2">
-                  <Button type="submit" variant="primary" size="sm" loading={savingProfile}>
-                    Save Checkout URLs
-                  </Button>
-                </div>
-              </form>
-            </Card>
-          )}
 
           {user.role !== "admin" && (
             <Card>

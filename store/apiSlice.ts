@@ -76,6 +76,14 @@ export interface BlockedIP {
   expires_at?: string;
 }
 
+export interface WhitelistedIP {
+  id: number;
+  ip: string;
+  note: string;
+  created_by: string;
+  created_at: string;
+}
+
 export interface PaymentIPRow {
   id: number;
   client_ip: string;
@@ -160,7 +168,10 @@ export interface RateLimitConfig {
   paymentLimit: string;
   readLimit: string;
   /** Per merchant API key (H2H). Optional for configs saved before it existed. */
+  apiEnabled?: boolean;
   h2hLimit?: string;
+  apiWindowSec?: string;
+  apiAction?: "http_429" | "soft_delay";
   action: "http_429" | "soft_delay" | "temp_ban";
   cooldownSec: string;
   sendHeaders: boolean;
@@ -181,6 +192,7 @@ export interface AggregatorConfig {
   channels: MFSProvider[];
   priority: "primary" | "backup" | "standby";
   active: boolean;
+  created_at?: string;
   updated_at: string;
 }
 
@@ -244,6 +256,7 @@ export interface EnvironmentConfig {
 export interface PaymentSession {
   id: number;
   token: string;
+  kind?: string;
   merchant_id: number;
   merchant_name: string;
   transaction_id: number;
@@ -252,6 +265,7 @@ export interface PaymentSession {
   method: string;
   mfs_type: string;
   mfs_number: string;
+  from_number?: string;
   note: string;
   redirect_url: string;
   success_url?: string;
@@ -1236,6 +1250,10 @@ export const apiSlice = createApi({
       query: () => "/api/system/rate-limits",
       providesTags: ["Settings"],
     }),
+    getDeveloperRateLimits: builder.query<{ rate_limits: RateLimitConfig }, void>({
+      query: () => "/api/developers/rate-limits",
+      providesTags: ["Settings"],
+    }),
     saveRateLimits: builder.mutation<{ rate_limits: RateLimitConfig }, RateLimitConfig>({
       query: (body) => ({
         url: "/api/system/rate-limits",
@@ -1259,9 +1277,35 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Settings"],
     }),
-    unblockIP: builder.mutation<{ unblocked: boolean }, number>({
+    unblockIP: builder.mutation<
+      { unblocked: boolean; permanent?: boolean },
+      number | { id: number; permanent?: boolean }
+    >({
+      query: (arg) => {
+        const id = typeof arg === "number" ? arg : arg.id;
+        const perm = typeof arg === "object" && arg.permanent ? "?permanent=true" : "";
+        return {
+          url: `/api/system/blocked-ips/${id}${perm}`,
+          method: "DELETE",
+        };
+      },
+      invalidatesTags: ["Settings"],
+    }),
+    getWhitelistedIPs: builder.query<{ whitelisted_ips: WhitelistedIP[] }, void>({
+      query: () => "/api/system/whitelisted-ips",
+      providesTags: ["Settings"],
+    }),
+    whitelistIP: builder.mutation<{ whitelisted_ip: WhitelistedIP }, { ip: string; note?: string }>({
+      query: (body) => ({
+        url: "/api/system/whitelisted-ips",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Settings"],
+    }),
+    removeWhitelistedIP: builder.mutation<{ removed: boolean }, number>({
       query: (id) => ({
-        url: `/api/system/blocked-ips/${id}`,
+        url: `/api/system/whitelisted-ips/${id}`,
         method: "DELETE",
       }),
       invalidatesTags: ["Settings"],
@@ -1453,6 +1497,20 @@ export const apiSlice = createApi({
         body,
       }),
     }),
+    getSandboxTransactions: builder.query<
+      { transactions: PaymentSession[]; retention_hours: number },
+      void
+    >({
+      query: () => "/api/developers/sandbox-transactions",
+      providesTags: ["Developer"],
+    }),
+    clearSandboxTransactions: builder.mutation<{ ok: boolean }, void>({
+      query: () => ({
+        url: "/api/developers/sandbox-transactions",
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Developer"],
+    }),
     getBrandSettings: builder.query<{ brand: BrandSettings }, void>({
       query: () => "/api/brand-settings",
       providesTags: ["BrandSettings"],
@@ -1622,6 +1680,7 @@ export const {
   useUpsertPartnerAgentMFSChargeMutation,
   useDeletePartnerAgentMFSChargeMutation,
   useGetRateLimitsQuery,
+  useGetDeveloperRateLimitsQuery,
   useSaveRateLimitsMutation,
   useGetEnvironmentQuery,
   useSaveEnvironmentMutation,
@@ -1642,12 +1701,17 @@ export const {
   useSaveDeveloperConfigMutation,
   useTestWebhookMutation,
   useVerifyDeveloperKeyMutation,
+  useGetSandboxTransactionsQuery,
+  useClearSandboxTransactionsMutation,
   useGetBrandSettingsQuery,
   useSaveBrandSettingsMutation,
   useGetBlockedIPsQuery,
   useBlockIPMutation,
   useUnblockIPMutation,
   useUnblockAllIPsMutation,
+  useGetWhitelistedIPsQuery,
+  useWhitelistIPMutation,
+  useRemoveWhitelistedIPMutation,
   useGetPaymentIPsQuery,
   useGetNoticesQuery,
   useCreateNoticeMutation,

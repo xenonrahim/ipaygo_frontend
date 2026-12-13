@@ -3,15 +3,18 @@
 import { Fragment, useMemo, useState } from "react";
 import { useAppDispatch, usePermissions } from "@/store/hooks";
 import {
+  useClearSandboxTransactionsMutation,
   useGetDeveloperConfigQuery,
+  useGetDeveloperRateLimitsQuery,
   useGetMeQuery,
+  useGetSandboxTransactionsQuery,
   useSaveDeveloperConfigMutation,
   useTestWebhookMutation,
+  useUpdateProfileMutation,
   type DeveloperConfigPayload,
 } from "@/store/apiSlice";
 import { pushToast } from "@/store/uiSlice";
 import { Icon } from "@/components/ui/Icons";
-import { Money } from "@/components/ui/preview";
 import { Drawer } from "@/components/ui/Drawer";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import {
@@ -24,7 +27,6 @@ import {
   Input,
   PageHeader,
   Select,
-  StatCard,
   Switch,
 } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
@@ -158,18 +160,33 @@ export default function DevelopersPage() {
   const [cfgOverride, setCfgOverride] = useState<DeveloperConfigPayload | null>(null);
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [rollTarget, setRollTarget] = useState<ApiKeyItem | null>(null);
-  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
 
   const { data: devData } = useGetDeveloperConfigQuery(undefined, { skip: !user });
+  const { data: rlData } = useGetDeveloperRateLimitsQuery(undefined, { skip: !user });
+  const {
+    data: sandboxTxnsData,
+    isFetching: loadingSandboxTxns,
+    refetch: refetchSandboxTxns,
+  } = useGetSandboxTransactionsQuery(undefined, { skip: !user });
+  const [clearSandboxTxns, { isLoading: clearingSandboxTxns }] =
+    useClearSandboxTransactionsMutation();
+  const sandboxTxns = sandboxTxnsData?.transactions ?? [];
+  const rateLimits = rlData?.rate_limits;
   const [saveDevConfig] = useSaveDeveloperConfigMutation();
+  const [updateProfile, { isLoading: savingCheckoutUrls }] = useUpdateProfileMutation();
   const [triggerTestWebhook] = useTestWebhookMutation();
-  const { isFetching: checkingBalance, refetch: refetchBalance } = useGetMeQuery(undefined, {
+  const { refetch: refetchBalance } = useGetMeQuery(undefined, {
     skip: !user,
   });
 
-  // Add Webhook Drawer
+  const [redirectUrlInput, setRedirectUrlInput] = useState(user?.redirect_url ?? "");
+  const [successUrlInput, setSuccessUrlInput] = useState(user?.success_url ?? "");
+
+  // Add / Edit Webhook Drawer
   const [whOpen, setWhOpen] = useState(false);
+  const [editingWhId, setEditingWhId] = useState<string | null>(null);
   const [whUrl, setWhUrl] = useState("");
+  const [whSecret, setWhSecret] = useState("");
   const [whEvents, setWhEvents] = useState<string[]>(["deposit.completed", "withdrawal.completed"]);
   const [whErr, setWhErr] = useState<string | null>(null);
 
@@ -207,84 +224,128 @@ export default function DevelopersPage() {
     const pubKey = visibleKeys.find((k) => k.keyType === "publishable")?.value ?? "";
     const secKey = visibleKeys.find((k) => k.keyType === "secret")?.value ?? "";
     const authKey = visibleKeys.find((k) => k.keyType === "authorized")?.value ?? "";
+    const livePubKey = cfg.keys.find((k) => k.mode === "live" && k.keyType === "publishable")?.value ?? "";
+    const liveSecKey = cfg.keys.find((k) => k.mode === "live" && k.keyType === "secret")?.value ?? "";
+    const sandboxPubKey = cfg.keys.find((k) => k.mode === "sandbox" && k.keyType === "publishable")?.value ?? "";
+    const sandboxSecKey = cfg.keys.find((k) => k.mode === "sandbox" && k.keyType === "secret")?.value ?? "";
+    const isSandbox = cfg.mode === "sandbox";
+    const primaryWh = cfg.webhooks[0];
     const collection = {
       info: {
         name: `New Gateway Merchant API (${cfg.mode.toUpperCase()})`,
-        description: `Postman v2.1 collection for Merchant #${user.id} (${user.name}) in ${cfg.mode} mode.`,
+        description: `Postman v2.1 collection for Merchant ${user.public_id || `#${user.id}`} (${user.name}) in ${cfg.mode} mode. All H2H requests require BOTH X-Public-Key (pk_...) and X-API-Key (sk_...) from the same mode (${cfg.mode}).${isSandbox ? " Sandbox payments auto-complete with any dummy TrxID and move no real funds." : ""}`,
         schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
       },
       variable: [
         { key: "base_url", value: `${apiBase}/api` },
-        { key: "merchant_id", value: String(user.id) },
+        { key: "merchant_public_id", value: user.public_id || String(user.id) },
         { key: "publishable_key", value: pubKey },
         { key: "secret_key", value: secKey },
         { key: "authorized_key", value: authKey },
-        { key: "jwt_token", value: "<PASTE_JWT_TOKEN>" },
+        { key: "live_publishable_key", value: livePubKey },
+        { key: "live_secret_key", value: liveSecKey },
+        { key: "sandbox_publishable_key", value: sandboxPubKey },
+        { key: "sandbox_secret_key", value: sandboxSecKey },
+        { key: "webhook_url", value: primaryWh?.url ?? "https://api.yoursite.com/webhooks/gateway" },
+        { key: "webhook_secret", value: primaryWh?.secret ?? "" },
         { key: "payment_token", value: "pay_example" },
+        { key: "txn_reference", value: "DEP-261213-000001" },
       ],
       item: [
         {
-          name: "Auth & Balance",
+          name: "Account & API Keys",
           item: [
             {
-              name: "Check Merchant Balance & Profile",
+              name: "Get Merchant Balance & Profile",
               request: {
                 method: "GET",
-                header: [{ key: "Authorization", value: "Bearer {{jwt_token}}" }],
-                url: "{{base_url}}/auth/me",
+                header: [
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
+                url: "{{base_url}}/h2h/balance",
               },
             },
             {
-              name: "Verify Secret Key & Payment",
+              name: "Get API & Browser Rate Limits",
               request: {
-                method: "POST",
+                method: "GET",
                 header: [
-                  { key: "Content-Type", value: "application/json" },
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
                   { key: "X-API-Key", value: "{{secret_key}}" },
                 ],
-                body: {
-                  mode: "raw",
-                  raw: JSON.stringify({ api_key: "{{secret_key}}", reference: "DEP-261212-000001" }, null, 2),
-                },
-                url: "{{base_url}}/developers/verify",
+                url: "{{base_url}}/h2h/rate-limits",
               },
             },
           ],
         },
         {
-          name: "Payments & Checkout",
+          name: "Payment Gateway",
           item: [
             {
-              name: "Initiate Hosted Payment",
+              name: "Payment Gateway: Create (All Methods)",
               request: {
                 method: "POST",
                 header: [
                   { key: "Content-Type", value: "application/json" },
-                  { key: "Authorization", value: "Bearer {{jwt_token}}" },
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
                   { key: "X-API-Key", value: "{{secret_key}}" },
                 ],
                 body: {
                   mode: "raw",
                   raw: JSON.stringify(
                     {
-                      amount: 500,
-                      method: "bkash",
-                      mfs_type: "personal",
-                      note: "Order #1001",
-                      redirect_url: "https://yoursite.com/payment/success",
+                      amount: 1100,
+                      reference: isSandbox ? "GW-SANDBOX-1001" : "GW-1001",
+                      note: isSandbox ? "Sandbox Gateway Order #1001" : "Gateway Order #1001",
                     },
                     null,
                     2
                   ),
                 },
-                url: "{{base_url}}/payments/initiate",
+                url: "{{base_url}}/h2h/gateway/create",
+                description:
+                  "Option 1 (All Methods): Returns payment_url (/pay/{token}). Opening the link shows all online methods (bKash/Nagad/Rocket) & types; clicking one assigns a number via round-robin.",
               },
             },
             {
-              name: "Get Payment Session Status",
+              name: "Payment Gateway: Create (Direct Method)",
+              request: {
+                method: "POST",
+                header: [
+                  { key: "Content-Type", value: "application/json" },
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
+                body: {
+                  mode: "raw",
+                  raw: JSON.stringify(
+                    {
+                      amount: 1100,
+                      method: "bkash",
+                      mfs_type: "agent",
+                      reference: isSandbox ? "GW-SANDBOX-1002" : "GW-1002",
+                      note: isSandbox ? "Sandbox Direct Gateway #1002" : "Direct Gateway #1002",
+                    },
+                    null,
+                    2
+                  ),
+                },
+                url: "{{base_url}}/h2h/gateway/create",
+                description:
+                  "Option 2 (Direct Method & Type): Pre-assigns a receiving number immediately using round-robin + SIM status, and opens payment_url directly on the Pay screen.",
+              },
+            },
+            {
+              name: "Payment Gateway: Track Status",
               request: {
                 method: "GET",
-                url: "{{base_url}}/payments/session/{{payment_token}}",
+                header: [
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
+                url: "{{base_url}}/h2h/payments/{{payment_token}}",
+                description: "Track payment gateway session status using token, reference, or trx_id.",
               },
             },
           ],
@@ -296,7 +357,10 @@ export default function DevelopersPage() {
               name: "H2H: List Online Methods & Numbers",
               request: {
                 method: "GET",
-                header: [{ key: "X-API-Key", value: "{{secret_key}}" }],
+                header: [
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
                 url: "{{base_url}}/h2h/methods",
               },
             },
@@ -306,6 +370,7 @@ export default function DevelopersPage() {
                 method: "POST",
                 header: [
                   { key: "Content-Type", value: "application/json" },
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
                   { key: "X-API-Key", value: "{{secret_key}}" },
                 ],
                 body: {
@@ -315,8 +380,10 @@ export default function DevelopersPage() {
                       amount: 1100,
                       method: "bkash",
                       mfs_type: "agent",
-                      reference: "ORDER-1001",
-                      note: "Order #1001",
+                      from_number: "01711111111",
+                      trx_id: isSandbox ? "TRXTEST123456" : "TRX987654321",
+                      reference: isSandbox ? "ORDER-SANDBOX-1001" : "ORDER-1001",
+                      note: isSandbox ? "Sandbox Order #1001" : "Order #1001",
                     },
                     null,
                     2
@@ -331,6 +398,7 @@ export default function DevelopersPage() {
                 method: "POST",
                 header: [
                   { key: "Content-Type", value: "application/json" },
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
                   { key: "X-API-Key", value: "{{secret_key}}" },
                 ],
                 body: {
@@ -338,7 +406,9 @@ export default function DevelopersPage() {
                   raw: JSON.stringify(
                     {
                       token: "{{payment_token}}",
-                      trx_id: "TRX987654321",
+                      trx_id: isSandbox ? "TRXTEST123456" : "TRX987654321",
+                      amount: 1100,
+                      from_number: "01711111111",
                     },
                     null,
                     2
@@ -351,8 +421,39 @@ export default function DevelopersPage() {
               name: "H2H: Check Payment Status",
               request: {
                 method: "GET",
-                header: [{ key: "X-API-Key", value: "{{secret_key}}" }],
+                header: [
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
                 url: "{{base_url}}/h2h/payments/{{payment_token}}",
+                description: "Trace payment status using payment token, order reference, or trx_id.",
+              },
+            },
+          ],
+        },
+        {
+          name: "Transactions & Payouts",
+          item: [
+            {
+              name: "List Merchant Transactions",
+              request: {
+                method: "GET",
+                header: [
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
+                url: "{{base_url}}/h2h/transactions?limit=50",
+              },
+            },
+            {
+              name: "Track Transaction Status",
+              request: {
+                method: "GET",
+                header: [
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
+                  { key: "X-API-Key", value: "{{secret_key}}" },
+                ],
+                url: "{{base_url}}/h2h/transactions/{{txn_reference}}",
               },
             },
             {
@@ -361,6 +462,7 @@ export default function DevelopersPage() {
                 method: "POST",
                 header: [
                   { key: "Content-Type", value: "application/json" },
+                  { key: "X-Public-Key", value: "{{publishable_key}}" },
                   { key: "X-API-Key", value: "{{secret_key}}" },
                 ],
                 body: {
@@ -378,57 +480,6 @@ export default function DevelopersPage() {
                   ),
                 },
                 url: "{{base_url}}/h2h/withdrawals",
-              },
-            },
-            {
-              name: "H2H: Track Transaction Status",
-              request: {
-                method: "GET",
-                header: [{ key: "X-API-Key", value: "{{secret_key}}" }],
-                url: "{{base_url}}/h2h/transactions/{{txn_reference}}",
-              },
-            },
-          ],
-        },
-        {
-          name: "Ledger & Transactions",
-          item: [
-            {
-              name: "List Transactions",
-              request: {
-                method: "GET",
-                header: [{ key: "Authorization", value: "Bearer {{jwt_token}}" }],
-                url: "{{base_url}}/transactions?limit=50",
-              },
-            },
-            {
-              name: "Request Deposit",
-              request: {
-                method: "POST",
-                header: [
-                  { key: "Content-Type", value: "application/json" },
-                  { key: "Authorization", value: "Bearer {{jwt_token}}" },
-                ],
-                body: {
-                  mode: "raw",
-                  raw: JSON.stringify({ amount: 1000, method: "bkash", mfs_type: "personal", note: "Top-up" }, null, 2),
-                },
-                url: "{{base_url}}/users/{{merchant_id}}/deposit",
-              },
-            },
-            {
-              name: "Request Withdrawal",
-              request: {
-                method: "POST",
-                header: [
-                  { key: "Content-Type", value: "application/json" },
-                  { key: "Authorization", value: "Bearer {{jwt_token}}" },
-                ],
-                body: {
-                  mode: "raw",
-                  raw: JSON.stringify({ amount: 500, method: "bkash", mfs_type: "personal", note: "Settlement" }, null, 2),
-                },
-                url: "{{base_url}}/users/{{merchant_id}}/withdraw",
               },
             },
           ],
@@ -450,7 +501,6 @@ export default function DevelopersPage() {
   const credentialKeys = visibleKeys.filter(
     (k) => k.keyType === "publishable" || k.keyType === "secret"
   );
-  const authorizedKeys = visibleKeys.filter((k) => k.keyType === "authorized");
 
   const handleRollKey = () => {
     if (!rollTarget) return;
@@ -488,7 +538,25 @@ export default function DevelopersPage() {
     setRollTarget(null);
   };
 
-  const handleAddWebhook = (e: React.FormEvent) => {
+  const openAddWebhook = () => {
+    setEditingWhId(null);
+    setWhUrl("");
+    setWhSecret("");
+    setWhEvents(["deposit.completed", "withdrawal.completed"]);
+    setWhErr(null);
+    setWhOpen(true);
+  };
+
+  const openEditWebhook = (w: WebhookItem) => {
+    setEditingWhId(w.id);
+    setWhUrl(w.url);
+    setWhSecret(w.secret);
+    setWhEvents(w.events.length > 0 ? [...w.events] : ["deposit.completed"]);
+    setWhErr(null);
+    setWhOpen(true);
+  };
+
+  const handleSaveWebhook = (e: React.FormEvent) => {
     e.preventDefault();
     setWhErr(null);
     const trimmed = whUrl.trim();
@@ -504,16 +572,40 @@ export default function DevelopersPage() {
       setWhErr("Select at least one webhook event.");
       return;
     }
+    const customSecret = whSecret.trim();
+    if (editingWhId) {
+      persist({
+        ...cfg,
+        webhooks: cfg.webhooks.map((w) =>
+          w.id === editingWhId
+            ? {
+                ...w,
+                url: trimmed,
+                secret: customSecret || w.secret,
+                events: whEvents,
+              }
+            : w
+        ),
+      });
+      setEditingWhId(null);
+      setWhUrl("");
+      setWhSecret("");
+      setWhEvents(["deposit.completed", "withdrawal.completed"]);
+      setWhOpen(false);
+      dispatch(pushToast({ tone: "success", title: "Webhook endpoint updated" }));
+      return;
+    }
     const item: WebhookItem = {
       id: `wh_${randomHex(8)}`,
       url: trimmed,
-      secret: `whsec_${randomHex(24)}`,
+      secret: customSecret || `whsec_${randomHex(24)}`,
       events: whEvents,
       active: true,
       created: new Date().toISOString().slice(0, 10),
     };
     persist({ ...cfg, webhooks: [item, ...cfg.webhooks] });
     setWhUrl("");
+    setWhSecret("");
     setWhEvents(["deposit.completed", "withdrawal.completed"]);
     setWhOpen(false);
     dispatch(pushToast({ tone: "success", title: "Webhook endpoint added" }));
@@ -620,51 +712,10 @@ export default function DevelopersPage() {
     });
   };
 
-  const handleCheckBalance = async () => {
-    try {
-      await refetchBalance().unwrap();
-      setLastCheckedAt(new Date().toLocaleTimeString());
-      dispatch(
-        pushToast({
-          tone: "success",
-          title: "Merchant balance synced",
-          body: `Available: ৳${(user.balance + user.credit_limit).toLocaleString()}`,
-        })
-      );
-    } catch {
-      dispatch(
-        pushToast({
-          tone: "danger",
-          title: "Balance check failed",
-          body: "Could not reach /api/auth/me.",
-        })
-      );
-    }
-  };
-
-  const availableBalance = user.balance + user.credit_limit;
-  const balanceJsonPreview = JSON.stringify(
-    {
-      user: {
-        id: user.id,
-        name: user.name,
-        role: user.role,
-        balance: user.balance,
-        held: user.held,
-        credit_limit: user.credit_limit,
-        available: availableBalance,
-        is_active: user.is_active,
-      },
-    },
-    null,
-    2
-  );
-
   return (
     <>
       <PageHeader
         title="Developer options"
-        description="API credentials, webhook endpoints, IP whitelist and integration snippets for your merchant account."
         icon={<Icon.Code width={20} height={20} />}
         action={
           <div className="flex flex-wrap items-center gap-2">
@@ -674,7 +725,7 @@ export default function DevelopersPage() {
               icon={<Icon.Download width={14} height={14} />}
               onClick={downloadPostman}
             >
-              Download Postman
+              Download Postman ({cfg.mode === "live" ? "Live" : "Sandbox"})
             </Button>
             <div className="flex items-center gap-1 rounded-lg border border-line bg-sunken p-1">
               {(
@@ -702,38 +753,6 @@ export default function DevelopersPage() {
         }
       />
 
-      {/* Top Metadata Strip */}
-      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Merchant ID"
-          value={<span className="font-mono">#{user.id}</span>}
-          icon={<Icon.User width={16} height={16} />}
-          tone="brand"
-          footnote={user.name}
-        />
-        <StatCard
-          label="Active environment"
-          value={cfg.mode === "live" ? "Production" : "Sandbox"}
-          icon={<Icon.Shield width={16} height={16} />}
-          tone={cfg.mode === "live" ? "emerald" : "amber"}
-          footnote={cfg.mode === "live" ? "Real settlements" : "Test credentials"}
-        />
-        <StatCard
-          label="Webhook endpoints"
-          value={cfg.webhooks.filter((w) => w.active).length}
-          icon={<Icon.Link width={16} height={16} />}
-          tone="violet"
-          footnote={`${cfg.webhooks.length} total configured`}
-        />
-        <StatCard
-          label="IP whitelist"
-          value={cfg.ipWhitelist.length === 0 ? "Any IP" : `${cfg.ipWhitelist.length} rules`}
-          icon={<Icon.Key width={16} height={16} />}
-          tone="sky"
-          footnote={cfg.ipWhitelist.length === 0 ? "Unrestricted" : "Server IP filter active"}
-        />
-      </div>
-
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
         {/* Left column: API Keys + Webhooks */}
         <div className="space-y-5 lg:col-span-3">
@@ -741,7 +760,6 @@ export default function DevelopersPage() {
           <Card>
             <CardHeader
               title="API credentials"
-              subtitle={`Publishable & Secret keys in ${cfg.mode} mode`}
               action={
                 <Badge
                   className={
@@ -792,7 +810,6 @@ export default function DevelopersPage() {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="text-[13px] font-semibold text-slate-900">{k.label}</p>
-                          <span className="text-[11px] text-slate-400">created {k.created}</span>
                         </div>
                         <p className="mt-0.5 truncate font-mono text-[12px] text-slate-600">
                           {isShown ? k.value : maskKey(k.value)}
@@ -826,106 +843,16 @@ export default function DevelopersPage() {
             </div>
           </Card>
 
-          {/* Dedicated Authorized Key Section */}
-          <Card>
-            <CardHeader
-              title="Authorized Key"
-              subtitle="Sent as authorized_key in payment initiation and secret-key verify responses so your merchant panel can validate authenticity"
-              action={
-                <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-600/15">
-                  Response Verification
-                </Badge>
-              }
-            />
-            <div className="divide-y divide-line-soft">
-              {authorizedKeys.length === 0 ? (
-                <div className="flex items-center justify-between gap-3 px-4 py-4">
-                  <p className="text-[12.5px] text-slate-500">
-                    Generate an Authorized Key for {cfg.mode} mode to validate gateway responses.
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => {
-                      const seed = String(user.id).padStart(4, "0");
-                      const prefix = cfg.mode === "live" ? "auth_live_" : "auth_test_";
-                      const newKey: ApiKeyItem = {
-                        id: cfg.mode === "live" ? "ak_live" : "ak_test",
-                        label: cfg.mode === "live" ? "Live Authorized Key" : "Sandbox Authorized Key",
-                        keyType: "authorized",
-                        mode: cfg.mode,
-                        value: `${prefix}${seed}${randomHex(24)}`,
-                        created: new Date().toISOString().slice(0, 10),
-                      };
-                      persist({ ...cfg, keys: [...cfg.keys, newKey] });
-                    }}
-                  >
-                    Generate Authorized Key
-                  </Button>
-                </div>
-              ) : (
-                authorizedKeys.map((k) => {
-                  const isShown = !!revealed[k.id];
-                  return (
-                    <div key={k.id} className="space-y-3 px-4 py-4">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                            <Icon.Shield width={16} height={16} />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="text-[13px] font-semibold text-slate-900">{k.label}</p>
-                              <span className="text-[11px] text-slate-400">created {k.created}</span>
-                            </div>
-                            <p className="mt-0.5 truncate font-mono text-[12px] text-slate-700">
-                              {isShown ? k.value : maskKey(k.value)}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setRevealed((r) => ({ ...r, [k.id]: !r[k.id] }))}
-                          >
-                            {isShown ? "Hide" : "Reveal"}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            icon={<Icon.Copy width={13} height={13} />}
-                            onClick={() => copy(k.value, `${k.label} copied`)}
-                          >
-                            Copy
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setRollTarget(k)}>
-                            Roll
-                          </Button>
-                        </div>
-                      </div>
-                      <p className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11.5px] text-emerald-900">
-                        Payment initiation and secret-key <code className="font-mono">/developers/verify</code> responses include <code className="font-mono">authorized_key</code> (never the public checkout page). Match it against this key in your merchant panel to confirm the response is genuine.
-                      </p>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </Card>
-
           {/* Webhooks */}
           <Card>
             <CardHeader
               title="Webhook endpoints"
-              subtitle="1 primary endpoint with type-based event routing (add extra endpoints only if needed)"
               action={
                 <Button
                   size="sm"
                   variant="primary"
                   icon={<Icon.Plus width={14} height={14} />}
-                  onClick={() => setWhOpen(true)}
+                  onClick={openAddWebhook}
                 >
                   Add endpoint
                 </Button>
@@ -938,7 +865,7 @@ export default function DevelopersPage() {
                 title="No webhook endpoints"
                 body="Add an HTTPS endpoint to receive real-time deposit and withdrawal notifications."
                 action={
-                  <Button size="sm" variant="primary" onClick={() => setWhOpen(true)}>
+                  <Button size="sm" variant="primary" onClick={openAddWebhook}>
                     Add endpoint
                   </Button>
                 }
@@ -1026,6 +953,13 @@ export default function DevelopersPage() {
                         <Button
                           size="sm"
                           variant="ghost"
+                          onClick={() => openEditWebhook(w)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
                           className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                           onClick={() => deleteWebhook(w.id)}
                         >
@@ -1043,7 +977,6 @@ export default function DevelopersPage() {
           <Card>
             <CardHeader
               title="Recent webhook deliveries"
-              subtitle="Top last 10 webhook responses — check delivery status, inspect response body, or re-test"
               action={
                 cfg.logs.length > 0 ? (
                   <Button
@@ -1229,78 +1162,10 @@ export default function DevelopersPage() {
           </Card>
         </div>
 
-          {/* Right column: Check Merchant Balance + IP Whitelist */}
+          {/* Right column: IP Whitelist + Checkout URLs */}
         <div className="space-y-5 lg:col-span-2">
           <Card>
-            <CardHeader
-              title="Check merchant balance"
-              subtitle={
-                lastCheckedAt
-                  ? `Live response · synced at ${lastCheckedAt}`
-                  : "Query GET /api/auth/me for live balance"
-              }
-              action={
-                <Button
-                  size="sm"
-                  variant="primary"
-                  loading={checkingBalance}
-                  onClick={handleCheckBalance}
-                >
-                  Check balance
-                </Button>
-              }
-            />
-            <div className="space-y-3 p-4">
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2.5">
-                  <p className="text-[11px] font-medium text-slate-500">Current balance</p>
-                  <p className="tnum mt-0.5 text-[16px] font-semibold text-slate-900">
-                    <Money amount={user.balance} />
-                  </p>
-                </div>
-                <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2.5">
-                  <p className="text-[11px] font-medium text-slate-500">Available</p>
-                  <p className="tnum mt-0.5 text-[16px] font-semibold text-emerald-700">
-                    <Money amount={availableBalance} />
-                  </p>
-                </div>
-                <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2.5">
-                  <p className="text-[11px] font-medium text-slate-500">Held</p>
-                  <p className="tnum mt-0.5 text-[14px] font-semibold text-amber-700">
-                    <Money amount={user.held} />
-                  </p>
-                </div>
-                <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2.5">
-                  <p className="text-[11px] font-medium text-slate-500">Credit limit</p>
-                  <p className="tnum mt-0.5 text-[14px] font-semibold text-slate-800">
-                    <Money amount={user.credit_limit} />
-                  </p>
-                </div>
-              </div>
-
-              <div className="h-scroll overflow-x-auto rounded-xl bg-slate-900 p-3 text-[11px] leading-relaxed text-emerald-300">
-                <pre className="font-mono whitespace-pre">{balanceJsonPreview}</pre>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-[11.5px] text-slate-500">
-                <span className="font-mono">GET /api/auth/me</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={<Icon.Copy width={13} height={13} />}
-                  onClick={() => copy(balanceJsonPreview, "Balance JSON copied")}
-                >
-                  Copy JSON
-                </Button>
-              </div>
-            </div>
-          </Card>
-
-          <Card>
-            <CardHeader
-              title="IP whitelist"
-              subtitle="Restrict API requests to trusted server IPs"
-            />
+            <CardHeader title="IP whitelist" />
             <div className="space-y-3 p-4">
               <form onSubmit={addIp} className="flex gap-2">
                 <Input
@@ -1339,22 +1204,283 @@ export default function DevelopersPage() {
               )}
             </div>
           </Card>
+
+          {user.role === "merchant" && (
+            <Card>
+              <CardHeader title="Checkout Redirect & Success URLs" />
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    await updateProfile({
+                      redirect_url: redirectUrlInput.trim(),
+                      success_url: successUrlInput.trim(),
+                    }).unwrap();
+                    dispatch(
+                      pushToast({
+                        tone: "success",
+                        title: "Checkout URLs saved",
+                        body: "Default redirect and success URLs updated.",
+                      })
+                    );
+                    refetchBalance();
+                  } catch {
+                    dispatch(
+                      pushToast({
+                        tone: "danger",
+                        title: "Save failed",
+                        body: "Could not save checkout URLs.",
+                      })
+                    );
+                  }
+                }}
+                className="space-y-3 p-4"
+              >
+                <Field label="Default Redirect URL">
+                  <Input
+                    value={redirectUrlInput}
+                    onChange={(e) => setRedirectUrlInput(e.target.value)}
+                    placeholder="https://yoursite.com/payment/return"
+                    className="font-mono text-[12.5px]"
+                  />
+                </Field>
+                <Field label="Default Success URL">
+                  <Input
+                    value={successUrlInput}
+                    onChange={(e) => setSuccessUrlInput(e.target.value)}
+                    placeholder="https://yoursite.com/payment/success"
+                    className="font-mono text-[12.5px]"
+                  />
+                </Field>
+                <div className="flex items-center justify-end">
+                  <Button type="submit" variant="primary" size="sm" loading={savingCheckoutUrls}>
+                    Save Checkout URLs
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          )}
+
+          {rateLimits && (
+            <Card>
+              <CardHeader
+                title="API rate limits"
+                action={
+                  <Badge
+                    className={
+                      rateLimits.enabled
+                        ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20"
+                        : "bg-slate-100 text-slate-500 ring-slate-500/15"
+                    }
+                  >
+                    {rateLimits.enabled ? "Active" : "Disabled"}
+                  </Badge>
+                }
+              />
+              <div className="grid grid-cols-2 gap-2.5 p-4">
+                <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2.5">
+                  <p className="text-[11px] font-medium text-slate-500">API Rate Limit (H2H)</p>
+                  <p className="tnum mt-0.5 font-mono text-[15px] font-semibold text-slate-900">
+                    {(rateLimits.apiEnabled ?? rateLimits.enabled)
+                      ? `${rateLimits.h2hLimit || "1200"} `
+                      : "Off "}
+                    {(rateLimits.apiEnabled ?? rateLimits.enabled) && (
+                      <span className="text-[11px] font-normal text-slate-400">
+                        req / {rateLimits.apiWindowSec || rateLimits.windowSec || "60"}s
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2.5">
+                  <p className="text-[11px] font-medium text-slate-500">Browser Checkout</p>
+                  <p className="tnum mt-0.5 font-mono text-[15px] font-semibold text-slate-900">
+                    {rateLimits.enabled ? `${rateLimits.paymentLimit || "60"} ` : "Off "}
+                    {rateLimits.enabled && (
+                      <span className="text-[11px] font-normal text-slate-400">
+                        req / {rateLimits.windowSec || "60"}s
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2.5">
+                  <p className="text-[11px] font-medium text-slate-500">Read / status</p>
+                  <p className="tnum mt-0.5 font-mono text-[15px] font-semibold text-slate-900">
+                    {rateLimits.readLimit || "180"}{" "}
+                    <span className="text-[11px] font-normal text-slate-400">
+                      req / {rateLimits.windowSec || "60"}s
+                    </span>
+                  </p>
+                </div>
+                <div className="rounded-xl border border-line bg-sunken/40 px-3 py-2.5">
+                  <p className="text-[11px] font-medium text-slate-500">Global &amp; burst</p>
+                  <p className="tnum mt-0.5 font-mono text-[15px] font-semibold text-slate-900">
+                    {rateLimits.globalRpm || "120"}{" "}
+                    <span className="text-[11px] font-normal text-slate-400">
+                      +{rateLimits.burstLimit || "20"} burst
+                    </span>
+                  </p>
+                </div>
+              </div>
+              <div className="border-t border-line-soft px-4 py-2.5 text-[11.5px] text-slate-500">
+                On limit exceeded:{" "}
+                <span className="font-mono font-semibold text-slate-700">
+                  {rateLimits.action === "temp_ban"
+                    ? `Temp ban (${rateLimits.cooldownSec || "300"}s)`
+                    : rateLimits.action === "soft_delay"
+                      ? "Soft delay"
+                      : "HTTP 429"}
+                </span>
+              </div>
+            </Card>
+          )}
         </div>
       </div>
 
-      {/* Add Webhook Drawer */}
+      {/* Sandbox Transactions (isolated from main Transactions; auto-purged after 2h) */}
+      <Card className="mt-5">
+        <CardHeader
+          title="Sandbox Transactions"
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-600/15" dot="bg-emerald-500">
+                Sandbox Wallet: ৳{Number(user.sandbox_balance ?? 0).toLocaleString()}
+              </Badge>
+              <Badge className="bg-amber-50 text-amber-700 ring-amber-600/15" dot="bg-amber-500">
+                2h retention
+              </Badge>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={loadingSandboxTxns}
+                onClick={() => {
+                  refetchSandboxTxns();
+                  refetchBalance();
+                }}
+              >
+                Refresh
+              </Button>
+              {sandboxTxns.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={clearingSandboxTxns}
+                  onClick={async () => {
+                    try {
+                      await clearSandboxTxns().unwrap();
+                      dispatch(pushToast({ tone: "success", title: "Sandbox transactions cleared" }));
+                    } catch {
+                      dispatch(pushToast({ tone: "danger", title: "Failed to clear sandbox transactions" }));
+                    }
+                  }}
+                  className="text-rose-600 hover:bg-rose-50"
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+          }
+        />
+        {sandboxTxns.length === 0 ? (
+          <EmptyState
+            icon={<Icon.Receipt width={20} height={20} />}
+            title="No sandbox transactions"
+            body="Test orders created with your Sandbox keys (pk_test_... / sk_test_...) appear here for 2 hours and never touch your main Transactions or balance."
+          />
+        ) : (
+          <div className="h-scroll overflow-x-auto">
+            <table className="w-full min-w-[720px] border-collapse text-left">
+              <thead>
+                <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+                  <th className="px-4 py-2.5">Reference / Token</th>
+                  <th className="px-3 py-2.5">Channel &amp; Number</th>
+                  <th className="px-3 py-2.5">From / TrxID</th>
+                  <th className="px-3 py-2.5 text-right">Amount</th>
+                  <th className="px-3 py-2.5">Status</th>
+                  <th className="px-4 py-2.5 text-right">Created</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line-soft text-[12.5px]">
+                {sandboxTxns.map((s) => {
+                  const statusTone =
+                    s.status === "completed"
+                      ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                      : s.status === "failed"
+                        ? "bg-rose-50 text-rose-700 ring-rose-600/15"
+                        : s.status === "verifying"
+                          ? "bg-sky-50 text-sky-700 ring-sky-600/15"
+                          : "bg-amber-50 text-amber-700 ring-amber-600/15";
+                  return (
+                    <tr key={s.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <p className="font-mono font-semibold text-slate-900">{s.reference || "—"}</p>
+                          <Badge
+                            className={
+                              s.kind === "withdrawal"
+                                ? "bg-amber-50 text-amber-700 ring-amber-600/15"
+                                : "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                            }
+                          >
+                            {s.kind === "withdrawal" ? "Withdraw" : "Deposit"}
+                          </Badge>
+                        </div>
+                        <p className="font-mono text-[11px] text-slate-400">{s.token}</p>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <p className="font-medium capitalize text-slate-800">
+                          {s.method} · {s.mfs_type}
+                        </p>
+                        <p className="font-mono text-[11.5px] text-slate-500">{s.mfs_number || "—"}</p>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <p className="font-mono text-slate-700">{s.from_number || "—"}</p>
+                        <p className="font-mono text-[11px] text-slate-400">
+                          {s.trx_id ? `TrxID: ${s.trx_id}` : "No TrxID yet"}
+                        </p>
+                      </td>
+                      <td className="tnum px-3 py-2.5 text-right font-mono font-semibold text-slate-900">
+                        ৳{Number(s.amount ?? 0).toLocaleString()}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Badge className={statusTone}>{s.status}</Badge>
+                      </td>
+                      <td className="px-4 py-2.5 text-right text-[11.5px] text-slate-500">
+                        {new Date(s.created_at).toLocaleString()}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Add / Edit Webhook Drawer */}
       <Drawer
         open={whOpen}
-        onClose={() => setWhOpen(false)}
-        title="Add webhook endpoint"
-        subtitle="Configure a URL to receive real-time gateway event callbacks."
+        onClose={() => {
+          setWhOpen(false);
+          setEditingWhId(null);
+        }}
+        title={editingWhId ? "Edit webhook endpoint" : "Add webhook endpoint"}
+        subtitle="Configure a URL and secret key to receive real-time gateway event callbacks."
       >
-        <form onSubmit={handleAddWebhook} className="space-y-4">
+        <form onSubmit={handleSaveWebhook} className="space-y-4">
           <Field label="Endpoint URL" required>
             <Input
               value={whUrl}
               onChange={(e) => setWhUrl(e.target.value)}
               placeholder="https://api.yoursite.com/webhooks/gateway"
+              className="font-mono"
+            />
+          </Field>
+
+          <Field label="Your Secret Key" hint="optional — auto-generated if left blank; sent in X-Webhook-Secret &amp; used to sign X-Webhook-Signature">
+            <Input
+              value={whSecret}
+              onChange={(e) => setWhSecret(e.target.value)}
+              placeholder="e.g. my_custom_webhook_secret_123"
               className="font-mono"
             />
           </Field>
@@ -1391,7 +1517,7 @@ export default function DevelopersPage() {
           {whErr && <p className="text-[12.5px] font-medium text-rose-600">{whErr}</p>}
 
           <Button type="submit" variant="primary" className="w-full">
-            Save webhook endpoint
+            {editingWhId ? "Save changes" : "Save webhook endpoint"}
           </Button>
         </form>
       </Drawer>

@@ -24,7 +24,7 @@ interface PaymentSession {
   expires_at?: string;
   created_at?: string;
   trx_id: string;
-  status: "initiated" | "verifying" | "completed" | "failed" | "pending";
+  status: "initiated" | "verifying" | "completed" | "failed" | "pending" | "cancelled";
   test_mode: boolean;
 }
 
@@ -39,6 +39,13 @@ function formatCountdown(totalSec: number): string {
   const mins = Math.floor(s / 60);
   const secs = s % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+interface AvailableChannel {
+  method: string;
+  mfs_type: string;
+  numbers: string[];
+  available: number;
 }
 
 const CHANNEL_STYLE: Record<string, { label: string; cls: string; dot: string }> = {
@@ -56,10 +63,15 @@ function HostedCheckoutInner() {
     process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8080";
 
   const [session, setSession] = useState<PaymentSession | null>(null);
+  const [availableChannels, setAvailableChannels] = useState<AvailableChannel[]>([]);
+  const [selectingChannel, setSelectingChannel] = useState<string | null>(null);
+  const [choosingMethod, setChoosingMethod] = useState(false);
+  const [selectErr, setSelectErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [trxId, setTrxId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const { data: brandData } = useGetBrandSettingsQuery();
   // Brand settings come from a client-side cache the server render does not
@@ -107,7 +119,7 @@ function HostedCheckoutInner() {
         if (!res.ok) throw new Error("Payment link is invalid or expired.");
         return res.json();
       })
-      .then((data: { session: PaymentSession; server_time?: string }) => {
+      .then((data: { session: PaymentSession; available_channels?: AvailableChannel[]; server_time?: string }) => {
         if (cancelled) return;
         if (data.server_time) {
           const parsed = Date.parse(data.server_time);
@@ -116,6 +128,7 @@ function HostedCheckoutInner() {
           }
         }
         setSession(data.session);
+        if (data.available_channels) setAvailableChannels(data.available_channels);
         if (data.session.trx_id) setTrxId(data.session.trx_id);
       })
       .catch((err: Error) => {
@@ -280,11 +293,30 @@ function HostedCheckoutInner() {
     }
   }, [session]);
 
+  const buildRedirectTarget = (raw: string | undefined, s: PaymentSession | null) => {
+    let trimmed = raw?.trim();
+    if (!trimmed || !s) return "";
+    if (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith("/")) {
+      trimmed = `https://${trimmed}`;
+    }
+    try {
+      const url = new URL(trimmed, window.location.origin);
+      url.searchParams.set("token", s.token);
+      if (s.reference) url.searchParams.set("reference", s.reference);
+      url.searchParams.set("status", s.status);
+      if (s.trx_id) url.searchParams.set("trx_id", s.trx_id);
+      return /^https?:\/\//i.test(trimmed) ? url.toString() : `${url.pathname}${url.search}${url.hash}`;
+    } catch {
+      return trimmed;
+    }
+  };
+
   const finishCheckout = () => {
-    const target =
+    const rawTarget =
       session?.status === "completed"
         ? session?.success_url?.trim() || session?.redirect_url?.trim()
         : session?.redirect_url?.trim();
+    const target = buildRedirectTarget(rawTarget, session);
     if (target && /^https?:\/\//i.test(target)) {
       window.location.href = target;
       return;
@@ -307,10 +339,12 @@ function HostedCheckoutInner() {
     finishRef.current = finishCheckout;
   });
 
-  // Auto close: after a successful payment or timeout (pending), count down and then
-  // return to the merchant's URL, or close the window when there is none.
+  // Auto close: after a completed, pending, or cancelled payment, count down and
+  // return to the merchant's redirect/success URL, or close the window when there is none.
   const shouldAutoClose =
-    session?.status === "completed" || session?.status === "pending";
+    session?.status === "completed" ||
+    session?.status === "pending" ||
+    session?.status === "cancelled";
   useEffect(() => {
     if (!shouldAutoClose) return;
     let left = AUTO_CLOSE_SECONDS;
@@ -328,6 +362,49 @@ function HostedCheckoutInner() {
       clearInterval(id);
     };
   }, [shouldAutoClose]);
+
+  const selectChannel = async (method: string, mfsType: string) => {
+    if (!session) return;
+    setSelectErr(null);
+    setSelectingChannel(`${method}:${mfsType}`);
+    try {
+      const res = await fetch(`${apiBase}/api/payments/session/${encodeURIComponent(token)}/select`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ method, mfs_type: mfsType }),
+      });
+      const data = (await res.json()) as { session?: PaymentSession; error?: string };
+      if (!res.ok || !data.session) {
+        throw new Error(data.error || "Could not assign receiving number");
+      }
+      setSession(data.session);
+      setChoosingMethod(false);
+    } catch (err) {
+      setSelectErr(err instanceof Error ? err.message : "Could not select payment method");
+    } finally {
+      setSelectingChannel(null);
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!session || cancelling) return;
+    setCancelling(true);
+    try {
+      const res = await fetch(`${apiBase}/api/payments/session/${encodeURIComponent(token)}/cancel`, {
+        method: "POST",
+      });
+      const data = (await res.json()) as { session?: PaymentSession };
+      if (res.ok && data.session) {
+        setSession(data.session);
+      } else {
+        setSession({ ...session, status: "cancelled" });
+      }
+    } catch {
+      setSession({ ...session, status: "cancelled" });
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -486,6 +563,16 @@ function HostedCheckoutInner() {
               <div className="mt-5 rounded-lg bg-sunken px-3 py-1.5 font-mono text-[11px] text-slate-500">
                 Ref: {session.reference}
               </div>
+              {session.redirect_url?.trim() && (
+                <button
+                  type="button"
+                  disabled={cancelling}
+                  onClick={handleCancel}
+                  className="mt-4 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  {cancelling ? "Returning…" : `Return to ${session.merchant_name || "merchant"} (keeps pending)`}
+                </button>
+              )}
             </div>
           ) : session.status === "completed" ? (
             /* Completed + Auto-Redirect State */
@@ -561,6 +648,39 @@ function HostedCheckoutInner() {
                 </div>
               )}
             </div>
+          ) : session.status === "cancelled" ? (
+            /* Cancelled State */
+            <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-slate-100 text-slate-600 ring-4 ring-slate-200/70">
+                <Icon.Alert width={26} height={26} />
+              </div>
+              <p className="text-[17px] font-bold text-slate-900">
+                Payment cancelled
+              </p>
+              <p className="mt-1.5 max-w-[300px] text-[13px] leading-relaxed text-slate-500">
+                This payment was cancelled. No funds were moved.
+              </p>
+              {closeBlocked ? (
+                <p className="mt-5 text-[12.5px] font-medium text-slate-600">
+                  Cancelled — you can close this window.
+                </p>
+              ) : (
+                <div className="mt-5 flex flex-col items-center gap-2">
+                  <p className="text-[12px] text-slate-500">
+                    {session.redirect_url?.trim()
+                      ? `Returning to ${session.merchant_name || "the merchant"} in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`
+                      : `This window will close in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={finishCheckout}
+                    className="cursor-pointer rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    {session.redirect_url?.trim() ? `Return to ${session.merchant_name || "merchant"} now` : "Close now"}
+                  </button>
+                </div>
+              )}
+            </div>
           ) : session.status === "failed" ? (
             /* Failed / Rejected State */
             <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
@@ -568,7 +688,7 @@ function HostedCheckoutInner() {
                 <Icon.Alert width={26} height={26} />
               </div>
               <p className="text-[17px] font-bold text-slate-900">
-                Payment failed
+                Payment rejected
               </p>
               <p className="mt-1 text-[13px] text-slate-500">
                 We could not verify this payment, or it was rejected.
@@ -578,17 +698,27 @@ function HostedCheckoutInner() {
                   TrxID: {session.trx_id}
                 </p>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setTrxId("");
-                  setSubmitErr(null);
-                  setSession({ ...session, status: "initiated" });
-                }}
-                className="mt-5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Try again with the correct TrxID
-              </button>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrxId("");
+                    setSubmitErr(null);
+                    setSession({ ...session, status: "initiated" });
+                  }}
+                  className="cursor-pointer rounded-lg border border-slate-200 bg-white px-4 py-2 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Try again with the correct TrxID
+                </button>
+                <button
+                  type="button"
+                  disabled={cancelling}
+                  onClick={handleCancel}
+                  className="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-[13px] font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  Cancel payment
+                </button>
+              </div>
             </div>
           ) : (
             /* Initiated Checkout Form */
@@ -621,6 +751,80 @@ function HostedCheckoutInner() {
                 )}
               </div>
 
+              {choosingMethod || !session.method || !session.mfs_number ? (
+                <div className="space-y-4 p-6">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[12.5px] font-semibold text-slate-800">
+                      Select payment method &amp; account type
+                    </p>
+                    <span className="text-[11px] text-slate-400">Instant round-robin</span>
+                  </div>
+
+                  {selectingChannel ? (
+                    <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-line bg-sunken/40 py-10 text-center">
+                      <span className="h-7 w-7 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
+                      <p className="text-[12.5px] font-medium text-slate-600">
+                        Assigning {selectingChannel.replace(":", " · ")} receiving number…
+                      </p>
+                    </div>
+                  ) : availableChannels.length === 0 ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-center text-[12.5px] text-amber-800">
+                      No online MFS channels are available right now. Please try again shortly.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {(["bkash", "nagad", "rocket"] as const).map((m) => {
+                        const list = availableChannels.filter((c) => c.method === m);
+                        if (list.length === 0) return null;
+                        const st = CHANNEL_STYLE[m];
+                        return (
+                          <div
+                            key={m}
+                            className="rounded-xl border border-line bg-white p-3.5 transition-colors hover:border-slate-300"
+                          >
+                            <div className="mb-2.5 flex items-center justify-between">
+                              <Badge className={st.cls} dot={st.dot}>
+                                {st.label}
+                              </Badge>
+                              <span className="text-[11px] text-slate-400">
+                                {list.reduce((acc, c) => acc + c.available, 0)} online
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
+                              {list.map((c) => (
+                                <button
+                                  key={`${c.method}-${c.mfs_type}`}
+                                  type="button"
+                                  onClick={() => selectChannel(c.method, c.mfs_type)}
+                                  className="cursor-pointer rounded-lg border border-line bg-sunken/50 px-2.5 py-2 text-center text-[12px] font-semibold text-slate-700 transition-all hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700"
+                                >
+                                  {mfsTypeLabel(c.mfs_type)}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {selectErr && (
+                    <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700">
+                      {selectErr}
+                    </div>
+                  )}
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    loading={cancelling}
+                    onClick={handleCancel}
+                    className="w-full"
+                  >
+                    Cancel payment
+                  </Button>
+                </div>
+              ) : (
               <form onSubmit={handleSubmit} className="space-y-4 p-6">
                 {session.mfs_number && (
                   <div className="rounded-xl border border-line bg-sunken/40 p-4">
@@ -646,34 +850,87 @@ function HostedCheckoutInner() {
 
                 <Field
                   label="Transaction ID (TrxID)"
-                  hint={session.test_mode ? "any test TrxID works" : undefined}
+                  hint={session.test_mode ? "Success: TRXSUCCESS · Pending: TRXPENDING · Reject: TRXFAIL" : undefined}
                   required
                 >
                   <Input
                     value={trxId}
                     onChange={(e) => setTrxId(e.target.value)}
-                    placeholder="e.g. TRX987654321"
+                    placeholder={session.test_mode ? "TRXSUCCESS, TRXPENDING, or TRXFAIL" : "e.g. TRX987654321"}
                     className="font-mono uppercase"
                   />
                 </Field>
+
+                {session.test_mode && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] text-amber-900">
+                    <span>Test TrxIDs:</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setTrxId("TRXSUCCESS")}
+                        className="cursor-pointer rounded bg-emerald-100 px-2 py-0.5 font-mono font-semibold text-emerald-800 hover:bg-emerald-200"
+                      >
+                        TRXSUCCESS
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTrxId("TRXPENDING")}
+                        className="cursor-pointer rounded bg-amber-200/80 px-2 py-0.5 font-mono font-semibold text-amber-900 hover:bg-amber-300/80"
+                      >
+                        TRXPENDING
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTrxId("TRXFAIL")}
+                        className="cursor-pointer rounded bg-rose-100 px-2 py-0.5 font-mono font-semibold text-rose-800 hover:bg-rose-200"
+                      >
+                        TRXFAIL
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {submitErr && (
                   <p className="text-[12.5px] font-medium text-rose-600">{submitErr}</p>
                 )}
 
-                <Button
-                  type="submit"
-                  variant="primary"
-                  loading={submitting}
-                  className="w-full"
-                >
-                  Verify &amp; Submit Payment
-                </Button>
+                <div className="space-y-2">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    loading={submitting}
+                    className="w-full"
+                  >
+                    Verify &amp; Submit Payment
+                  </Button>
+                  <div className={cn("grid gap-2", availableChannels.length > 0 ? "grid-cols-2" : "grid-cols-1")}>
+                    {availableChannels.length > 0 && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => setChoosingMethod(true)}
+                        className="w-full"
+                      >
+                        Back
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      loading={cancelling}
+                      onClick={handleCancel}
+                      className="w-full border border-rose-200 text-rose-700 hover:bg-rose-50"
+                    >
+                      Cancel payment
+                    </Button>
+                  </div>
+                </div>
 
                 <p className="text-center font-mono text-[11px] text-slate-400">
                   Ref: {session.reference}
                 </p>
               </form>
+              )}
             </>
           )}
         </Card>
