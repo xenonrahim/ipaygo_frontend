@@ -48,6 +48,7 @@ export default function AccountPage() {
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(user?.name ?? "");
   const [redirectUrlInput, setRedirectUrlInput] = useState(user?.redirect_url ?? "");
+  const [successUrlInput, setSuccessUrlInput] = useState(user?.success_url ?? "");
 
   const [curPass, setCurPass] = useState("");
   const [newPass, setNewPass] = useState("");
@@ -442,21 +443,22 @@ export default function AccountPage() {
           {user.role === "merchant" && (
             <Card>
               <CardHeader
-                title="Checkout Redirect URL"
-                subtitle="Default URL customers are redirected to after payment completes"
+                title="Checkout Redirect & Success URLs"
+                subtitle="Default URLs used when a payment session completes or closes"
               />
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
                   try {
-                    await updateProfile({ redirect_url: redirectUrlInput.trim() }).unwrap();
+                    await updateProfile({
+                      redirect_url: redirectUrlInput.trim(),
+                      success_url: successUrlInput.trim(),
+                    }).unwrap();
                     dispatch(
                       pushToast({
                         tone: "success",
-                        title: "Redirect URL saved",
-                        body: redirectUrlInput.trim()
-                          ? `Customers will redirect to ${redirectUrlInput.trim()}`
-                          : "Default redirect URL cleared.",
+                        title: "Checkout URLs saved",
+                        body: "Default redirect and success URLs updated.",
                       })
                     );
                     refetch();
@@ -465,7 +467,7 @@ export default function AccountPage() {
                       pushToast({
                         tone: "danger",
                         title: "Save failed",
-                        body: "Could not save redirect URL.",
+                        body: "Could not save checkout URLs.",
                       })
                     );
                   }
@@ -474,18 +476,29 @@ export default function AccountPage() {
               >
                 <Field
                   label="Default Redirect URL"
-                  hint="used when a payment session does not specify its own redirect_url"
+                  hint="used when checkout closes or times out without its own redirect_url"
                 >
                   <Input
                     value={redirectUrlInput}
                     onChange={(e) => setRedirectUrlInput(e.target.value)}
+                    placeholder="https://yoursite.com/payment/return"
+                    className="font-mono text-[13px]"
+                  />
+                </Field>
+                <Field
+                  label="Default Success URL"
+                  hint="called and redirected to when a payment succeeds"
+                >
+                  <Input
+                    value={successUrlInput}
+                    onChange={(e) => setSuccessUrlInput(e.target.value)}
                     placeholder="https://yoursite.com/payment/success"
                     className="font-mono text-[13px]"
                   />
                 </Field>
                 <div className="flex items-center justify-end gap-2">
                   <Button type="submit" variant="primary" size="sm" loading={savingProfile}>
-                    Save Redirect URL
+                    Save Checkout URLs
                   </Button>
                 </div>
               </form>

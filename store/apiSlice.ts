@@ -254,6 +254,8 @@ export interface PaymentSession {
   mfs_number: string;
   note: string;
   redirect_url: string;
+  success_url?: string;
+  expires_at?: string;
   trx_id: string;
   status: string;
   test_mode: boolean;
@@ -665,7 +667,7 @@ export const apiSlice = createApi({
     }),
     updateProfile: builder.mutation<
       { user: User },
-      { name?: string; avatar_url?: string; redirect_url?: string }
+      { name?: string; avatar_url?: string; redirect_url?: string; success_url?: string }
     >({
       query: (body) => ({
         url: "/api/auth/profile",
@@ -1296,6 +1298,8 @@ export const apiSlice = createApi({
         mfs_number?: string;
         note?: string;
         redirect_url?: string;
+        success_url?: string;
+        timeout_seconds?: number;
         draft?: boolean;
       }
     >({

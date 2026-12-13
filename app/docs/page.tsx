@@ -56,7 +56,9 @@ const ENDPOINTS: EndpointDef[] = [
       { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent." },
       { name: "reference", type: "string", required: false, desc: "Unique merchant order reference." },
       { name: "note", type: "string", required: false, desc: "Order note or customer description." },
-      { name: "redirect_url", type: "string", required: false, desc: "URL to redirect customer after payment completes." },
+      { name: "redirect_url", type: "string", required: false, desc: "URL to redirect customer if checkout closes or times out." },
+      { name: "success_url", type: "string", required: false, desc: "URL hit via server POST and redirected to when payment succeeds." },
+      { name: "timeout_seconds", type: "number", required: false, desc: "Checkout timer in seconds (30–3600, default 600). Marks session pending on expiry." },
     ],
     body: {
       amount: 1100,
@@ -64,7 +66,9 @@ const ENDPOINTS: EndpointDef[] = [
       mfs_type: "agent",
       reference: "ORDER-1001",
       note: "Order #1001",
-      redirect_url: "https://yoursite.com/payment/success",
+      redirect_url: "https://yoursite.com/payment/return",
+      success_url: "https://yoursite.com/payment/success",
+      timeout_seconds: 600,
     },
     response: {
       ok: true,

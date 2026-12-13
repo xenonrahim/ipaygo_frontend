@@ -20,8 +20,11 @@ interface PaymentSession {
   mfs_number: string;
   note: string;
   redirect_url: string;
+  success_url?: string;
+  expires_at?: string;
+  created_at?: string;
   trx_id: string;
-  status: "initiated" | "verifying" | "completed" | "failed";
+  status: "initiated" | "verifying" | "completed" | "failed" | "pending";
   test_mode: boolean;
 }
 
@@ -29,6 +32,14 @@ const noopSubscribe = () => () => {};
 
 /** Seconds shown before the checkout returns to the merchant or closes. */
 const AUTO_CLOSE_SECONDS = 5;
+const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
+
+function formatCountdown(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
 const CHANNEL_STYLE: Record<string, { label: string; cls: string; dot: string }> = {
   bkash: { label: "bKash", cls: "bg-pink-50 text-pink-700 ring-pink-600/15", dot: "bg-pink-500" },
@@ -60,6 +71,9 @@ function HostedCheckoutInner() {
   const [wsConnected, setWsConnected] = useState(false);
   const [closeIn, setCloseIn] = useState<number | null>(null);
   const [closeBlocked, setCloseBlocked] = useState(false);
+  const [timeLeftSec, setTimeLeftSec] = useState<number | null>(null);
+  const serverOffsetRef = useRef(0);
+  const expiringRef = useRef(false);
   const brandName = brand?.brand_name?.trim() || "New Gateway";
 
   // Customer-facing page: no right-click / DevTools shortcuts.
@@ -75,11 +89,13 @@ function HostedCheckoutInner() {
     document.title =
       session.status === "completed"
         ? `Payment successful · ${brandName}`
-        : session.status === "failed"
-          ? `Payment failed · ${brandName}`
-          : session.status === "verifying"
-            ? `Verifying ${amount} · ${brandName}`
-            : `Pay ${amount} · ${brandName}`;
+        : session.status === "pending"
+          ? `Payment pending · ${brandName}`
+          : session.status === "failed"
+            ? `Payment failed · ${brandName}`
+            : session.status === "verifying"
+              ? `Verifying ${amount} · ${brandName}`
+              : `Pay ${amount} · ${brandName}`;
   }, [session, brandName]);
 
   // Load initial payment session
@@ -91,8 +107,14 @@ function HostedCheckoutInner() {
         if (!res.ok) throw new Error("Payment link is invalid or expired.");
         return res.json();
       })
-      .then((data: { session: PaymentSession }) => {
+      .then((data: { session: PaymentSession; server_time?: string }) => {
         if (cancelled) return;
+        if (data.server_time) {
+          const parsed = Date.parse(data.server_time);
+          if (!Number.isNaN(parsed)) {
+            serverOffsetRef.current = parsed - Date.now();
+          }
+        }
         setSession(data.session);
         if (data.session.trx_id) setTrxId(data.session.trx_id);
       })
@@ -123,6 +145,8 @@ function HostedCheckoutInner() {
             status?: PaymentSession["status"];
             trx_id?: string;
             redirect_url?: string;
+            success_url?: string;
+            expires_at?: string;
           };
           if (msg.status) {
             setSession((prev) =>
@@ -132,6 +156,8 @@ function HostedCheckoutInner() {
                     status: msg.status!,
                     trx_id: msg.trx_id ?? prev.trx_id,
                     redirect_url: msg.redirect_url ?? prev.redirect_url,
+                    success_url: msg.success_url ?? prev.success_url,
+                    expires_at: msg.expires_at ?? prev.expires_at,
                   }
                 : prev
             );
@@ -155,7 +181,13 @@ function HostedCheckoutInner() {
     const id = setInterval(() => {
       fetch(`${apiBase}/api/payments/session/${encodeURIComponent(token)}`)
         .then((res) => (res.ok ? res.json() : null))
-        .then((data: { session?: PaymentSession } | null) => {
+        .then((data: { session?: PaymentSession; server_time?: string } | null) => {
+          if (data?.server_time) {
+            const parsed = Date.parse(data.server_time);
+            if (!Number.isNaN(parsed)) {
+              serverOffsetRef.current = parsed - Date.now();
+            }
+          }
           if (data?.session) setSession(data.session);
         })
         .catch(() => {});
@@ -163,10 +195,75 @@ function HostedCheckoutInner() {
     return () => clearInterval(id);
   }, [token, apiBase, session?.status]);
 
+  // Countdown timer: if payment does not succeed in time, mark session pending and close/redirect.
+  const isActiveTimer =
+    !!session &&
+    (session.status === "initiated" ||
+      session.status === "verifying" ||
+      session.status === "failed");
+  const expiresMs = session?.expires_at
+    ? Date.parse(session.expires_at)
+    : session?.created_at
+      ? Date.parse(session.created_at) + DEFAULT_TIMEOUT_MS
+      : null;
+  const createdMs = session?.created_at ? Date.parse(session.created_at) : null;
+  const totalDurationSec =
+    expiresMs && createdMs && expiresMs > createdMs
+      ? Math.max(1, Math.round((expiresMs - createdMs) / 1000))
+      : Math.round(DEFAULT_TIMEOUT_MS / 1000);
+
+  useEffect(() => {
+    if (!token || !isActiveTimer || !expiresMs || Number.isNaN(expiresMs)) return;
+
+    const triggerExpire = () => {
+      if (expiringRef.current) return;
+      expiringRef.current = true;
+      fetch(`${apiBase}/api/payments/session/${encodeURIComponent(token)}/expire`, {
+        method: "POST",
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { session?: PaymentSession } | null) => {
+          if (data?.session) {
+            setSession(data.session);
+          } else {
+            setSession((prev) => (prev ? { ...prev, status: "pending" } : prev));
+          }
+        })
+        .catch(() => {
+          setSession((prev) => (prev ? { ...prev, status: "pending" } : prev));
+        });
+    };
+
+    const tick = () => {
+      const rem = Math.max(
+        0,
+        Math.ceil((expiresMs - (Date.now() + serverOffsetRef.current)) / 1000)
+      );
+      setTimeLeftSec(rem);
+      if (rem <= 0) {
+        triggerExpire();
+      }
+    };
+
+    const init = setTimeout(tick, 0);
+    const id = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(init);
+      clearInterval(id);
+    };
+  }, [token, apiBase, isActiveTimer, expiresMs]);
+
   // Tell an embedding merchant page (iframe) or the opener (popup) about the
   // final result, so it can react without polling.
   useEffect(() => {
-    if (!session || (session.status !== "completed" && session.status !== "failed")) return;
+    if (
+      !session ||
+      (session.status !== "completed" &&
+        session.status !== "failed" &&
+        session.status !== "pending")
+    ) {
+      return;
+    }
     const msg = {
       type: "newgateway:payment",
       status: session.status,
@@ -184,7 +281,10 @@ function HostedCheckoutInner() {
   }, [session]);
 
   const finishCheckout = () => {
-    const target = session?.redirect_url?.trim();
+    const target =
+      session?.status === "completed"
+        ? session?.success_url?.trim() || session?.redirect_url?.trim()
+        : session?.redirect_url?.trim();
     if (target && /^https?:\/\//i.test(target)) {
       window.location.href = target;
       return;
@@ -207,11 +307,12 @@ function HostedCheckoutInner() {
     finishRef.current = finishCheckout;
   });
 
-  // Auto close: after a successful payment, count down and then return to the
-  // merchant's redirect URL, or close the window when there is none.
-  const isCompleted = session?.status === "completed";
+  // Auto close: after a successful payment or timeout (pending), count down and then
+  // return to the merchant's URL, or close the window when there is none.
+  const shouldAutoClose =
+    session?.status === "completed" || session?.status === "pending";
   useEffect(() => {
-    if (!isCompleted) return;
+    if (!shouldAutoClose) return;
     let left = AUTO_CLOSE_SECONDS;
     const start = setTimeout(() => setCloseIn(left), 0);
     const id = setInterval(() => {
@@ -226,7 +327,7 @@ function HostedCheckoutInner() {
       clearTimeout(start);
       clearInterval(id);
     };
-  }, [isCompleted]);
+  }, [shouldAutoClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -316,6 +417,40 @@ function HostedCheckoutInner() {
         </div>
 
         <Card className="overflow-hidden">
+          {isActiveTimer && timeLeftSec !== null && (
+            <div
+              className={cn(
+                "border-b px-5 py-2.5",
+                timeLeftSec <= 15
+                  ? "border-rose-200 bg-rose-50/80 text-rose-700"
+                  : timeLeftSec <= 60
+                    ? "border-amber-200 bg-amber-50/80 text-amber-800"
+                    : "border-line-soft bg-slate-50/80 text-slate-600"
+              )}
+            >
+              <div className="flex items-center justify-between text-[12px] font-medium">
+                <span>Complete payment within</span>
+                <span className="tnum font-mono text-[13px] font-bold">
+                  {formatCountdown(timeLeftSec)}
+                </span>
+              </div>
+              <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-black/10">
+                <div
+                  className={cn(
+                    "h-full transition-all duration-1000",
+                    timeLeftSec <= 15
+                      ? "bg-rose-500"
+                      : timeLeftSec <= 60
+                        ? "bg-amber-500"
+                        : "bg-brand-600"
+                  )}
+                  style={{
+                    width: `${Math.min(100, Math.max(0, (timeLeftSec / totalDurationSec) * 100))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
           {loading ? (
             <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
               <span className="h-8 w-8 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
@@ -372,6 +507,46 @@ function HostedCheckoutInner() {
               ) : (
                 <div className="mt-5 flex flex-col items-center gap-2">
                   <p className="text-[12px] text-brand-600">
+                    {session.success_url?.trim() || session.redirect_url?.trim()
+                      ? `Returning to ${session.merchant_name || "the merchant"} in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`
+                      : `This window will close in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={finishCheckout}
+                    className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    {session.success_url?.trim() || session.redirect_url?.trim()
+                      ? "Continue now"
+                      : "Close now"}
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : session.status === "pending" ? (
+            /* Timed Out / Pending State */
+            <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-amber-600 ring-4 ring-amber-100">
+                <Icon.Alert width={26} height={26} />
+              </div>
+              <p className="text-[17px] font-bold text-slate-900">
+                Time expired · Payment pending
+              </p>
+              <p className="mt-1 max-w-xs text-[13px] text-slate-500">
+                The checkout window closed because payment was not completed in time. This session is now marked as pending.
+              </p>
+              {session.trx_id && (
+                <p className="mt-2 font-mono text-[12px] text-slate-500">
+                  TrxID: {session.trx_id}
+                </p>
+              )}
+              {closeBlocked ? (
+                <p className="mt-5 text-[12.5px] font-medium text-slate-600">
+                  Session pending — you can now close this window.
+                </p>
+              ) : (
+                <div className="mt-5 flex flex-col items-center gap-2">
+                  <p className="text-[12px] text-amber-700">
                     {session.redirect_url?.trim()
                       ? `Returning to ${session.merchant_name || "the merchant"} in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`
                       : `This window will close in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`}

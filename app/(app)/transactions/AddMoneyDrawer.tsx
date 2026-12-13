@@ -59,6 +59,7 @@ export function AddMoneyDrawer({ open, onClose }: { open: boolean; onClose: () =
         mfs_type: mfsType,
         note: note.trim() || "Merchant Add Money",
         redirect_url: redirectUrl,
+        success_url: redirectUrl,
       }).unwrap();
       dispatch(
         pushToast({

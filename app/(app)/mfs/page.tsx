@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAppDispatch, usePermissions } from "@/store/hooks";
 import { pushToast } from "@/store/uiSlice";
@@ -89,8 +89,12 @@ export default function MfsPage() {
     Record<number, { balance: number; ready: boolean; time?: string }>
   >({});
   const [liveStatuses, setLiveStatuses] = useState<
-    Record<number, { active: boolean; ready: boolean; service: string; time?: string }>
+    Record<
+      number,
+      { active: boolean; ready: boolean; service: string; time?: string; loading?: boolean; error?: string }
+    >
   >({});
+  const attemptedStatusIdsRef = useRef<Set<number>>(new Set());
   const [checkingBalanceId, setCheckingBalanceId] = useState<number | null>(null);
   const [checkingStatusId, setCheckingStatusId] = useState<number | null>(null);
   const [historyAcc, setHistoryAcc] = useState<MFSAccount | null>(null);
@@ -200,6 +204,78 @@ export default function MfsPage() {
 
   const pg = usePagination(rows, 12);
 
+  const fetchAggregatorStatus = async (acc: MFSAccount, showToast: boolean) => {
+    if (showToast) setCheckingStatusId(acc.id);
+    setLiveStatuses((prev) => ({
+      ...prev,
+      [acc.id]: {
+        active: prev[acc.id]?.active ?? false,
+        ready: prev[acc.id]?.ready ?? false,
+        service: prev[acc.id]?.service ?? "",
+        time: prev[acc.id]?.time,
+        loading: true,
+        error: undefined,
+      },
+    }));
+    try {
+      const res = await checkMFSStatus(acc.id).unwrap();
+      setLiveStatuses((prev) => ({
+        ...prev,
+        [acc.id]: {
+          active: res.active,
+          ready: res.ready,
+          service: res.service,
+          time: res.time,
+          loading: false,
+        },
+      }));
+      if (showToast) {
+        dispatch(
+          pushToast({
+            tone: res.active && res.ready ? "success" : "info",
+            title: `Aggregator status: ${res.active ? (res.ready ? "Active & Ready" : "Not ready") : "Inactive"}`,
+            body: `${acc.number} · ${res.service || (res.active ? "up" : "down")}`,
+          })
+        );
+      }
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      const errMsg = e?.data?.error ?? `Could not fetch status for ${acc.number}.`;
+      setLiveStatuses((prev) => ({
+        ...prev,
+        [acc.id]: {
+          active: false,
+          ready: false,
+          service: "",
+          loading: false,
+          error: errMsg,
+        },
+      }));
+      if (showToast) {
+        dispatch(
+          pushToast({
+            tone: "danger",
+            title: "Aggregator status check failed",
+            body: errMsg,
+          })
+        );
+      }
+    } finally {
+      if (showToast) setCheckingStatusId(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    for (const acc of pg.slice) {
+      if (acc.status === "pending" || acc.status === "rejected") continue;
+      if (attemptedStatusIdsRef.current.has(acc.id)) continue;
+      attemptedStatusIdsRef.current.add(acc.id);
+      void fetchAggregatorStatus(acc, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, pg.slice]);
+
   if (!user) return null;
 
   const pendingCount = all.filter((a) => a.status === "pending").length;
@@ -295,37 +371,7 @@ export default function MfsPage() {
   };
 
   const handleCheckStatus = async (acc: MFSAccount) => {
-    setCheckingStatusId(acc.id);
-    try {
-      const res = await checkMFSStatus(acc.id).unwrap();
-      setLiveStatuses((prev) => ({
-        ...prev,
-        [acc.id]: {
-          active: res.active,
-          ready: res.ready,
-          service: res.service,
-          time: res.time,
-        },
-      }));
-      dispatch(
-        pushToast({
-          tone: res.active && res.ready ? "success" : "info",
-          title: `SIM status: ${res.service || (res.active ? "active" : "inactive")}`,
-          body: `${acc.number} · ${res.active ? "Active" : "Inactive"} · ${res.ready ? "Ready" : "Not ready"}`,
-        })
-      );
-    } catch (err: unknown) {
-      const e = err as { data?: { error?: string } };
-      dispatch(
-        pushToast({
-          tone: "danger",
-          title: "Status check failed",
-          body: e?.data?.error ?? `Could not fetch status for ${acc.number}.`,
-        })
-      );
-    } finally {
-      setCheckingStatusId(null);
-    }
+    await fetchAggregatorStatus(acc, true);
   };
 
   const handleCheckBalance = async (acc: MFSAccount) => {
@@ -673,44 +719,95 @@ export default function MfsPage() {
                         </p>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5">
-                        {acc.status === "pending" ? (
-                          <Badge className="bg-amber-50 text-amber-700 ring-amber-600/20" dot="bg-amber-500">
-                            Pending approval
-                          </Badge>
-                        ) : acc.status === "rejected" ? (
-                          <Badge className="bg-rose-50 text-rose-700 ring-rose-600/20" dot="bg-rose-500">
-                            Rejected
-                          </Badge>
-                        ) : (
-                          <Badge
-                            className={
-                              acc.is_active
-                                ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
-                                : "bg-slate-100 text-slate-600 ring-slate-500/15"
-                            }
-                            dot={acc.is_active ? "bg-emerald-500" : "bg-slate-400"}
-                          >
-                            {acc.is_active ? "Active" : "Paused"}
-                          </Badge>
-                        )}
-                        {liveStatuses[acc.id] && (
-                          <div className="mt-1 flex items-center gap-1 text-[10.5px] font-medium text-slate-500">
-                            <span
-                              className={cn(
-                                "h-1.5 w-1.5 rounded-full",
-                                !liveStatuses[acc.id].active
-                                  ? "bg-rose-500"
-                                  : liveStatuses[acc.id].ready
-                                  ? "bg-emerald-500"
-                                  : "bg-amber-500"
-                              )}
-                            />
-                            <span>
-                              SIM: {liveStatuses[acc.id].service || (liveStatuses[acc.id].active ? "up" : "down")} ·{" "}
-                              {liveStatuses[acc.id].ready ? "Ready" : "Not ready"}
-                            </span>
-                          </div>
-                        )}
+                        <div className="flex flex-col items-start gap-1.5">
+                          {acc.status === "pending" ? (
+                            <Badge className="bg-amber-50 text-amber-700 ring-amber-600/20" dot="bg-amber-500">
+                              Platform: Pending
+                            </Badge>
+                          ) : acc.status === "rejected" ? (
+                            <Badge className="bg-rose-50 text-rose-700 ring-rose-600/20" dot="bg-rose-500">
+                              Platform: Rejected
+                            </Badge>
+                          ) : (
+                            <>
+                              <Badge
+                                className={
+                                  acc.is_active
+                                    ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                                    : "bg-slate-100 text-slate-600 ring-slate-500/15"
+                                }
+                                dot={acc.is_active ? "bg-emerald-500" : "bg-slate-400"}
+                              >
+                                Platform: {acc.is_active ? "Active" : "Paused"}
+                              </Badge>
+                              {(() => {
+                                const st = liveStatuses[acc.id];
+                                const checking = checkingStatusId === acc.id || st?.loading;
+                                const badgeProps = checking
+                                  ? {
+                                      cls: "bg-slate-100 text-slate-600 ring-slate-500/15",
+                                      dot: "bg-slate-400 animate-pulse",
+                                      label: "Aggregator: Checking…",
+                                      title: "Checking live status from upstream aggregator",
+                                    }
+                                  : !st
+                                  ? {
+                                      cls: "bg-slate-100 text-slate-500 ring-slate-500/15",
+                                      dot: "bg-slate-400",
+                                      label: "Aggregator: Unchecked",
+                                      title: "Click refresh to check aggregator status",
+                                    }
+                                  : st.error
+                                  ? {
+                                      cls: "bg-rose-50 text-rose-700 ring-rose-600/20",
+                                      dot: "bg-rose-500",
+                                      label: "Aggregator: Offline",
+                                      title: st.error,
+                                    }
+                                  : !st.active
+                                  ? {
+                                      cls: "bg-rose-50 text-rose-700 ring-rose-600/20",
+                                      dot: "bg-rose-500",
+                                      label: "Aggregator: Inactive",
+                                      title: st.service ? `Service: ${st.service}` : "Inactive on aggregator",
+                                    }
+                                  : st.ready
+                                  ? {
+                                      cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/15",
+                                      dot: "bg-emerald-500",
+                                      label: "Aggregator: Active",
+                                      title: `Service: ${st.service || "up"} · Ready`,
+                                    }
+                                  : {
+                                      cls: "bg-amber-50 text-amber-700 ring-amber-600/20",
+                                      dot: "bg-amber-500",
+                                      label: "Aggregator: Not ready",
+                                      title: `Service: ${st.service || "up"} · Active on aggregator but SIM not ready`,
+                                    };
+                                return (
+                                  <div className="flex items-center gap-1" title={badgeProps.title}>
+                                    <Badge
+                                      className={badgeProps.cls}
+                                      dot={badgeProps.dot}
+                                    >
+                                      {badgeProps.label}
+                                    </Badge>
+                                    <button
+                                      type="button"
+                                      disabled={checking}
+                                      onClick={() => handleCheckStatus(acc)}
+                                      title="Refresh aggregator status"
+                                      aria-label={`Refresh aggregator status for ${acc.number}`}
+                                      className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-line-soft bg-white text-[11px] text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-50"
+                                    >
+                                      ↻
+                                    </button>
+                                  </div>
+                                );
+                              })()}
+                            </>
+                          )}
+                        </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-[12px] text-slate-500">
                         {formatDate(acc.created_at)}

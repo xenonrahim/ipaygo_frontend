@@ -53,6 +53,8 @@ export default function DemoPaymentPage() {
     reference: demoReference.trim(),
     note: demoNote.trim() || "Public Demo Checkout",
     redirect_url: "/demo",
+    success_url: "/demo",
+    timeout_seconds: 600,
   };
   const requestJson = JSON.stringify(requestPayload, null, 2);
 
