@@ -18,7 +18,11 @@ export function AuthenticatedShell({
   const dispatch = useAppDispatch();
   const { token, user, hydrated } = useAppSelector((s) => s.auth);
 
-  const { data: meData } = useGetMeQuery(undefined, { skip: !hydrated || !token });
+  const {
+    data: meData,
+    isLoading: meLoading,
+    isError: meError,
+  } = useGetMeQuery(undefined, { skip: !hydrated || !token });
 
   useEffect(() => {
     if (meData) {
@@ -36,8 +40,16 @@ export function AuthenticatedShell({
     }
   }, [hydrated, token, pathname, router]);
 
+  useEffect(() => {
+    if (hydrated && token && meError && !meData) {
+      router.replace("/");
+    }
+  }, [hydrated, token, meError, meData, router]);
+
   if (!hydrated) return <SplashScreen />;
   if (!token || !user) return <SplashScreen label="Redirecting to sign in" />;
+  if (meError && !meData) return <SplashScreen label="Backend not connected" />;
+  if (meLoading && !meData) return <SplashScreen label="Connecting to backend" />;
 
   return <AppShell>{children}</AppShell>;
 }

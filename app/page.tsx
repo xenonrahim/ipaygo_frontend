@@ -2,11 +2,22 @@
 
 import Link from "next/link";
 import { useAppSelector } from "@/store/hooks";
+import { useGetHealthQuery } from "@/store/apiSlice";
 import { Icon, Logo } from "@/components/ui/Icons";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 
 export default function WelcomePage() {
   const { token, hydrated } = useAppSelector((s) => s.auth);
+  const {
+    data: health,
+    isLoading: healthLoading,
+    isError: healthError,
+    isFetching: healthFetching,
+    refetch: refetchHealth,
+  } = useGetHealthQuery(undefined, { pollingInterval: 5000 });
+
+  const isConnected = !healthError && health?.status === "ok";
+  const isDisconnected = !healthLoading && !isConnected;
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-slate-900">
@@ -52,7 +63,11 @@ export default function WelcomePage() {
                 Developers
               </Button>
             </Link>
-            {hydrated && token ? (
+            {isDisconnected ? (
+              <Button variant="secondary" size="sm" disabled>
+                Not Connected
+              </Button>
+            ) : hydrated && token ? (
               <Link href="/overview">
                 <Button variant="primary" size="sm">
                   Open Console
@@ -62,12 +77,12 @@ export default function WelcomePage() {
             ) : (
               <>
                 <Link href="/login">
-                  <Button variant="ghost" size="sm">
+                  <Button variant="ghost" size="sm" disabled={healthLoading}>
                     Sign in
                   </Button>
                 </Link>
                 <Link href="/login">
-                  <Button variant="primary" size="sm">
+                  <Button variant="primary" size="sm" disabled={healthLoading}>
                     Get started
                   </Button>
                 </Link>
@@ -85,9 +100,47 @@ export default function WelcomePage() {
         />
         <div className="relative mx-auto max-w-[1200px] px-4 py-16 sm:px-6 sm:py-24">
           <div className="mx-auto max-w-2xl text-center">
-            <Badge className="mb-4 bg-brand-50 text-brand-700 ring-brand-600/15" dot="bg-brand-600">
-              MFS Payment Gateway &amp; Ledger Console
-            </Badge>
+            <div className="mb-4 flex flex-wrap items-center justify-center gap-2">
+              <Badge className="bg-brand-50 text-brand-700 ring-brand-600/15" dot="bg-brand-600">
+                MFS Payment Gateway &amp; Ledger Console
+              </Badge>
+              {healthLoading ? (
+                <Badge className="bg-slate-100 text-slate-600 ring-slate-300" dot="bg-slate-400">
+                  Checking backend...
+                </Badge>
+              ) : isConnected ? (
+                <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-600/20" dot="bg-emerald-500">
+                  Backend Connected
+                </Badge>
+              ) : (
+                <Badge className="bg-rose-50 text-rose-700 ring-rose-600/20" dot="bg-rose-500">
+                  Not Connected
+                </Badge>
+              )}
+            </div>
+
+            {isDisconnected && (
+              <div className="mx-auto mb-6 flex max-w-xl flex-col items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left sm:flex-row">
+                <div>
+                  <p className="text-[13px] font-semibold text-rose-800">
+                    Network Issue
+                  </p>
+                  <p className="text-[12px] text-rose-700">
+                    Unable to connect right now. Please check your network connection and try again.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={healthFetching}
+                  onClick={() => refetchHealth()}
+                  className="shrink-0"
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
             <h1 className="text-[30px] font-bold leading-[1.15] tracking-[-0.03em] text-slate-900 sm:text-[44px]">
               Unified MFS payments, agent settlements &amp; developer APIs
             </h1>
@@ -96,12 +149,18 @@ export default function WelcomePage() {
               multi-tier partner &amp; agent commissions, and clean REST APIs built for merchants.
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-              <Link href={hydrated && token ? "/overview" : "/login"}>
-                <Button variant="primary">
-                  {hydrated && token ? "Go to Dashboard" : "Merchant Sign In"}
-                  <Icon.ChevronRight width={15} height={15} />
+              {isDisconnected ? (
+                <Button variant="primary" disabled>
+                  Not Connected
                 </Button>
-              </Link>
+              ) : (
+                <Link href={hydrated && token ? "/overview" : "/login"}>
+                  <Button variant="primary" disabled={healthLoading}>
+                    {hydrated && token ? "Go to Dashboard" : "Merchant Sign In"}
+                    <Icon.ChevronRight width={15} height={15} />
+                  </Button>
+                </Link>
+              )}
               <Link href="/demo">
                 <Button
                   variant="secondary"

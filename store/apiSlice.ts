@@ -491,6 +491,7 @@ function txnQuery(f?: TxnFilter | null | void): string {
 }
 
 const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081";
+export const API_BASE_URL = baseUrl;
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl,
@@ -521,6 +522,9 @@ export const apiSlice = createApi({
   baseQuery: baseQueryWithAuth,
   tagTypes: ["Users", "Roles", "Me", "Ledger", "MFS", "MFSProviders", "Charges", "Settings", "Gateway", "Developer", "BrandSettings", "Notices", "UserNotifications", "SMTP"],
   endpoints: (builder) => ({
+    getHealth: builder.query<{ status: string; database?: string }, void>({
+      query: () => "/health",
+    }),
     login: builder.mutation<LoginResponse, { email: string; password: string }>({
       query: (body) => ({
         url: "/api/auth/login",
@@ -1388,6 +1392,7 @@ export const apiSlice = createApi({
 });
 
 export const {
+  useGetHealthQuery,
   useLoginMutation,
   useRegisterMutation,
   useGetPublicPartnersQuery,
