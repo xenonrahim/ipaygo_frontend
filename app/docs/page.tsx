@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useAppSelector } from "@/store/hooks";
 import { useGetPublicEnvironmentQuery } from "@/store/apiSlice";
+import { useBrand } from "@/lib/useBrand";
 import { Icon, Logo } from "@/components/ui/Icons";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
@@ -479,6 +480,7 @@ const ERROR_CODES = [
 
 export default function PublicDevelopersPage() {
   const { token, hydrated } = useAppSelector((s) => s.auth);
+  const { brand, isLoading: brandLoading } = useBrand();
   const { data: envData } = useGetPublicEnvironmentQuery();
   const optMode = envData?.environment?.gatewayOptionMode;
   const allowOption1 = optMode ? optMode !== "option2" : envData?.environment?.gatewayAllMethods !== false;
@@ -613,10 +615,21 @@ $response = json_decode(curl_exec($ch), true);`;
       <header className="sticky top-0 z-30 border-b border-line bg-white/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5">
-            <Logo className="h-8 w-8 rounded-[9px]" />
+            {brand?.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={brand.logo_url}
+                alt={brand.brand_name || "Brand"}
+                className="h-8 w-8 rounded-[9px] border border-line bg-white object-contain p-0.5"
+              />
+            ) : brandLoading ? (
+              <span className="h-8 w-8 rounded-[9px] bg-slate-100" />
+            ) : (
+              <Logo className="h-8 w-8 rounded-[9px]" />
+            )}
             <div className="leading-none">
               <span className="block text-[15px] font-semibold tracking-[-0.02em] text-slate-900">
-                New Gateway
+                {brand?.brand_name || (brandLoading ? "\u00A0" : "New Gateway")}
               </span>
               <span className="mt-0.5 block text-[11px] font-medium text-slate-400">
                 Developer Docs
@@ -658,7 +671,7 @@ $response = json_decode(curl_exec($ch), true);`;
                 REST API v1 · JSON
               </Badge>
               <h1 className="text-[26px] font-bold tracking-[-0.03em] text-slate-900 sm:text-[34px]">
-                New Gateway Developer Documentation
+                {brand?.brand_name || "New Gateway"} Developer Documentation
               </h1>
               <p className="mt-2 max-w-2xl text-[14.5px] leading-relaxed text-slate-600">
                 Everything you need to create MFS payments, check real-time merchant balances,
@@ -1184,7 +1197,7 @@ const valid = crypto.timingSafeEqual(Buffer.from(req.headers["x-webhook-signatur
       {/* Footer */}
       <footer className="border-t border-line bg-white py-6">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 text-[12px] text-slate-500 sm:px-6">
-          <span>© 2026 New Gateway · Developer Documentation</span>
+          <span>© 2026 {brand?.brand_name || "New Gateway"} · Developer Documentation</span>
           <div className="flex items-center gap-4">
             <Link href="/" className="hover:text-slate-900">
               Home

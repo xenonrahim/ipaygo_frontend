@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAppSelector } from "@/store/hooks";
 import type { MFSProvider, MFSType } from "@/store/apiSlice";
+import { useBrand } from "@/lib/useBrand";
 import { Icon, Logo } from "@/components/ui/Icons";
 import { GatewayCheckoutModal } from "@/components/ui/GatewayCheckoutModal";
 import {
@@ -23,6 +24,7 @@ function makeUniqueRef() {
 
 export default function DemoPaymentPage() {
   const { token, hydrated } = useAppSelector((s) => s.auth);
+  const { brand, isLoading: brandLoading } = useBrand();
 
   const [demoAmount, setDemoAmount] = useState("1100");
   const [demoMethod, setDemoMethod] = useState<MFSProvider>("bkash");
@@ -113,13 +115,24 @@ export default function DemoPaymentPage() {
       <header className="sticky top-0 z-30 border-b border-line bg-white/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5">
-            <Logo className="h-8 w-8 rounded-[9px]" />
+            {brand?.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={brand.logo_url}
+                alt={brand.brand_name || "Brand"}
+                className="h-8 w-8 rounded-[9px] border border-line bg-white object-contain p-0.5"
+              />
+            ) : brandLoading ? (
+              <span className="h-8 w-8 rounded-[9px] bg-slate-100" />
+            ) : (
+              <Logo className="h-8 w-8 rounded-[9px]" />
+            )}
             <div className="leading-none">
               <span className="block text-[15px] font-semibold tracking-[-0.02em] text-slate-900">
-                New Gateway
+                {brand?.brand_name || (brandLoading ? "\u00A0" : "New Gateway")}
               </span>
               <span className="mt-0.5 block text-[11px] font-medium text-slate-400">
-                Payment Infrastructure
+                {brand?.tagline || (brandLoading ? "\u00A0" : "Payment Infrastructure")}
               </span>
             </div>
           </Link>

@@ -4,7 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { useGetBrandSettingsQuery, useGetUsersQuery } from "@/store/apiSlice";
+import { useGetUsersQuery } from "@/store/apiSlice";
+import { useBrand } from "@/lib/useBrand";
 import { toggleRail, toggleSidebar } from "@/store/uiSlice";
 import { logout } from "@/store/authSlice";
 import {
@@ -265,8 +266,7 @@ export function Sidebar() {
   const items = visibleNav(permissions, user?.role);
   const sections = SECTION_ORDER;
   const rail = sidebarCollapsed;
-  const { data: brandData } = useGetBrandSettingsQuery();
-  const brand = brandData?.brand;
+  const { brand, isLoading: brandLoading } = useBrand();
   const canReadUsers =
     Boolean(user) &&
     (permissions.includes("users:read") || permissions.includes("agents:read"));
@@ -349,16 +349,18 @@ export function Sidebar() {
                 alt={brand.brand_name || "Brand"}
                 className="h-8 w-8 shrink-0 rounded-[9px] border border-line bg-white object-contain p-0.5"
               />
+            ) : brandLoading ? (
+              <span className="h-8 w-8 shrink-0 rounded-[9px] bg-slate-100" />
             ) : (
               <Logo className="h-8 w-8 shrink-0 rounded-[9px]" />
             )}
             {!rail && (
               <span className="flex min-w-0 flex-col leading-none">
                 <span className="truncate text-[14.5px] font-semibold tracking-[-0.015em] text-slate-900">
-                  {brand?.brand_name || "New Gateway"}
+                  {brand?.brand_name || (brandLoading ? " " : "New Gateway")}
                 </span>
                 <span className="mt-1 truncate text-[11px] font-medium text-slate-400">
-                  {brand?.tagline || "Control Console"}
+                  {brand?.tagline || (brandLoading ? " " : "Control Console")}
                 </span>
               </span>
             )}

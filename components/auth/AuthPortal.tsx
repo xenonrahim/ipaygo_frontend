@@ -6,12 +6,12 @@ import { useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   useForgotPasswordMutation,
-  useGetBrandSettingsQuery,
   useGetPublicPartnersQuery,
   useLoginMutation,
   useRegisterMutation,
   useResetPasswordMutation,
 } from "@/store/apiSlice";
+import { useBrand } from "@/lib/useBrand";
 import { setCredentials } from "@/store/authSlice";
 import { notify, pushToast } from "@/store/uiSlice";
 import { Icon, Logo } from "@/components/ui/Icons";
@@ -138,8 +138,7 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
   const [kycDocument, setKycDocument] = useState("");
 
   const [error, setError] = useState<string | null>(null);
-  const { data: brandData } = useGetBrandSettingsQuery();
-  const brand = brandData?.brand;
+  const { brand, isLoading: brandLoading } = useBrand();
   const isLoading = signingIn || registering;
 
   useEffect(() => {
@@ -258,15 +257,17 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
                   alt={brand.brand_name || "Brand"}
                   className="h-9 w-9 rounded-[10px] border border-line bg-white object-contain p-0.5"
                 />
+              ) : brandLoading ? (
+                <span className="h-9 w-9 rounded-[10px] bg-slate-100" />
               ) : (
                 <Logo className="h-9 w-9 rounded-[10px]" />
               )}
               <div className="leading-none">
                 <p className="text-[15px] font-semibold tracking-[-0.015em] text-slate-900">
-                  {brand?.brand_name || "New Gateway"}
+                  {brand?.brand_name || (brandLoading ? "\u00A0" : "New Gateway")}
                 </p>
                 <p className="mt-1 text-[11.5px] font-medium text-slate-400">
-                  {brand?.tagline || "Control Console"}
+                  {brand?.tagline || (brandLoading ? "\u00A0" : "Control Console")}
                 </p>
               </div>
             </Link>
