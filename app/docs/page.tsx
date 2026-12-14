@@ -709,23 +709,37 @@ $response = json_decode(curl_exec($ch), true);`;
                   {[
                     { href: "#authentication", label: "1. Authentication" },
                     { href: "#endpoints", label: "2. API Endpoints" },
+                    { href: "#endpoints", label: "· Account & Keys", mode: "account" as const },
+                    { href: "#endpoints", label: "· Payment Gateway", mode: "gateway" as const },
+                    ...(allowH2H
+                      ? [{ href: "#endpoints", label: "· H2H Payments", mode: "h2h" as const }]
+                      : []),
                     { href: "#endpoints", label: "· Withdraw & Payouts", mode: "payouts" as const },
+                    { href: "#endpoints", label: "· Transactions", mode: "transactions" as const },
                     { href: "#webhooks", label: "3. Webhooks" },
                     { href: "#errors", label: "4. Status & Errors" },
-                  ].map((item) => (
-                    <a
-                      key={item.label}
-                      href={item.href}
-                      onClick={() => {
-                        if ("mode" in item && item.mode) {
-                          switchMode(item.mode);
-                        }
-                      }}
-                      className="rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
-                    >
-                      {item.label}
-                    </a>
-                  ))}
+                  ].map((item) => {
+                    const activeSub = "mode" in item && item.mode && effectiveMode === item.mode;
+                    return (
+                      <a
+                        key={item.label}
+                        href={item.href}
+                        onClick={() => {
+                          if ("mode" in item && item.mode) {
+                            switchMode(item.mode);
+                          }
+                        }}
+                        className={cn(
+                          "rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors",
+                          activeSub
+                            ? "bg-brand-50 font-semibold text-brand-700"
+                            : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                        )}
+                      >
+                        {item.label}
+                      </a>
+                    );
+                  })}
                 </nav>
               </Card>
 
