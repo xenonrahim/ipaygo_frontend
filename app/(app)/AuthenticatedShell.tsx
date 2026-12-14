@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { syncSession } from "@/store/authSlice";
-import { useGetMeQuery } from "@/store/apiSlice";
+import { apiSlice, useGetMeQuery } from "@/store/apiSlice";
 import { AppShell } from "@/components/shell/AppShell";
 import { SplashScreen } from "@/components/shell/SplashScreen";
 
@@ -25,7 +25,6 @@ export function AuthenticatedShell({
     refetch: refetchMe,
   } = useGetMeQuery(undefined, {
     skip: !hydrated || !token,
-    pollingInterval: 4000,
   });
 
   useEffect(() => {
@@ -35,19 +34,40 @@ export function AuthenticatedShell({
     const wsUrl = apiBase.replace(/^http/, "ws") + "/api/ws/transactions";
     let ws: WebSocket | null = null;
     let closed = false;
-    try {
-      ws = new WebSocket(wsUrl, ["bearer", token]);
-      ws.onmessage = () => {
-        if (!closed) void refetchMe();
-      };
-    } catch {
-      // Polling fallback handles updates if WebSocket is unavailable.
-    }
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const connect = () => {
+      if (closed) return;
+      try {
+        ws = new WebSocket(wsUrl, ["bearer", token]);
+        ws.onmessage = (ev) => {
+          if (closed) return;
+          try {
+            const msg = JSON.parse(ev.data) as { type?: string };
+            if (msg?.type === "connected") return;
+          } catch {
+            // Non-JSON payload still triggers refresh.
+          }
+          void refetchMe();
+          dispatch(apiSlice.util.invalidateTags(["UserNotifications", "Users"]));
+        };
+        ws.onclose = () => {
+          if (!closed) {
+            reconnectTimer = setTimeout(connect, 3000);
+          }
+        };
+      } catch {
+        // Ignore WebSocket errors and retry on next mount.
+      }
+    };
+
+    connect();
     return () => {
       closed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [hydrated, token, refetchMe]);
+  }, [hydrated, token, refetchMe, dispatch]);
 
   useEffect(() => {
     if (meData) {

@@ -272,7 +272,6 @@ export function Sidebar() {
     (permissions.includes("users:read") || permissions.includes("agents:read"));
   const { data: usersData } = useGetUsersQuery(undefined, {
     skip: !canReadUsers,
-    pollingInterval: 8000,
   });
   const pendingAgentsCount = (usersData?.users ?? []).filter(
     (u) => u.role === "agent" && u.kyc_status === "pending"

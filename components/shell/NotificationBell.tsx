@@ -27,7 +27,6 @@ export function NotificationBell() {
   const { user } = usePermissions();
   const { data } = useGetUserNotificationsQuery(undefined, {
     skip: !user,
-    pollingInterval: 8000,
   });
   const [markRead] = useMarkUserNotificationReadMutation();
   const [markAllRead] = useMarkAllUserNotificationsReadMutation();
