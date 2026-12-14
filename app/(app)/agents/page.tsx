@@ -20,6 +20,7 @@ import { DeleteAccountModal } from "../directory/DeleteAccountModal";
 import { UserRatesModal } from "@/components/ui/UserRatesModal";
 import { UserUpstreamModal } from "@/components/ui/UserUpstreamModal";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { SetPasswordModal } from "@/components/ui/SetPasswordModal";
 import { UserActivityModal } from "@/components/ui/UserActivityModal";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
@@ -88,6 +89,7 @@ export default function AgentsPage() {
   const [activityTarget, setActivityTarget] = useState<{ user: User; status: string } | null>(null);
   const [upstreamTarget, setUpstreamTarget] = useState<User | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<User | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   const { data, isLoading } = useGetUsersQuery({ role: "agent" });
@@ -276,6 +278,9 @@ export default function AgentsPage() {
     }
     if (canUpdateUsers) {
       items.push({ label: "Edit profile", icon: <Icon.Edit width={15} height={15} />, onClick: () => setEditTarget(a) });
+    }
+    if (isAdmin) {
+      items.push({ label: "Change password", icon: <Icon.Lock width={15} height={15} />, onClick: () => setPasswordTarget(a) });
     }
     if (isAdmin && a.kyc_status !== "verified") {
       items.push({
@@ -656,6 +661,9 @@ export default function AgentsPage() {
       />
       {canDeleteUsers && (
         <DeleteAccountModal target={deleteTarget} onClose={() => setDeleteTarget(null)} />
+      )}
+      {isAdmin && (
+        <SetPasswordModal user={passwordTarget} onClose={() => setPasswordTarget(null)} />
       )}
     </>
   );

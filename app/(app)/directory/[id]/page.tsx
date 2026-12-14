@@ -20,6 +20,7 @@ import {
 import { MoneyDrawer } from "../MoneyDrawer";
 import { EditAccountDrawer } from "../EditAccountDrawer";
 import { DeleteAccountModal } from "../DeleteAccountModal";
+import { SetPasswordModal } from "@/components/ui/SetPasswordModal";
 import { formatBytes, optimizeFileToDataUrl } from "@/lib/image";
 import { Icon } from "@/components/ui/Icons";
 import {
@@ -127,6 +128,7 @@ function ProfilePageInner() {
   const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [kycNote, setKycNote] = useState("");
   const [kycPartnerId, setKycPartnerId] = useState("");
   const [kycPhoneDraft, setKycPhoneDraft] = useState<string | null>(null);
@@ -344,6 +346,11 @@ function ProfilePageInner() {
             )}
             {canUpdate && (
               <Button variant="secondary" icon={<Icon.Edit width={15} height={15} />} onClick={() => setEditOpen(true)}>Edit</Button>
+            )}
+            {isAdmin && (
+              <Button variant="secondary" icon={<Icon.Lock width={15} height={15} />} onClick={() => setPasswordOpen(true)}>
+                Change password
+              </Button>
             )}
             {isAdmin && !isSelf && account.is_active && (
               <Button variant="ghost" loading={imping} icon={<Icon.Logout width={15} height={15} />} onClick={loginAs}>Login as</Button>
@@ -778,6 +785,12 @@ function ProfilePageInner() {
           target={deleteOpen ? account : null}
           onClose={() => setDeleteOpen(false)}
           onDeleted={() => router.push(backTarget.href)}
+        />
+      )}
+      {isAdmin && (
+        <SetPasswordModal
+          user={passwordOpen ? account : null}
+          onClose={() => setPasswordOpen(false)}
         />
       )}
     </>

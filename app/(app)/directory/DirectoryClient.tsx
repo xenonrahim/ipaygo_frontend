@@ -17,6 +17,7 @@ import { MoneyDrawer } from "./MoneyDrawer";
 import { EditAccountDrawer } from "./EditAccountDrawer";
 import { UserRatesModal } from "@/components/ui/UserRatesModal";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { SetPasswordModal } from "@/components/ui/SetPasswordModal";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
 import { Icon } from "@/components/ui/Icons";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
@@ -51,6 +52,7 @@ export function DirectoryClient() {
   const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
   const [editTarget, setEditTarget] = useState<User | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<User | null>(null);
   const [ratesTarget, setRatesTarget] = useState<User | null>(null);
   const [kycConfirm, setKycConfirm] = useState<{
     user: User;
@@ -196,6 +198,9 @@ export function DirectoryClient() {
     }
     if (canUpdateUsers) {
       items.push({ label: "Edit profile", icon: <Icon.Edit width={15} height={15} />, onClick: () => setEditTarget(u) });
+    }
+    if (isAdmin) {
+      items.push({ label: "Change password", icon: <Icon.Lock width={15} height={15} />, onClick: () => setPasswordTarget(u) });
     }
     if (isAdmin && u.role !== "admin") {
       items.push({
@@ -516,6 +521,9 @@ export function DirectoryClient() {
           await toggleKyc(targetUser, status);
         }}
       />
+      {isAdmin && (
+        <SetPasswordModal user={passwordTarget} onClose={() => setPasswordTarget(null)} />
+      )}
     </>
   );
 }

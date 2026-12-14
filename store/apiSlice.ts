@@ -813,6 +813,16 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Users"],
     }),
+    setUserPassword: builder.mutation<
+      { ok: boolean; message: string },
+      { id: number; password: string }
+    >({
+      query: ({ id, password }) => ({
+        url: `/api/users/${id}/password`,
+        method: "PUT",
+        body: { password },
+      }),
+    }),
     getUserUpstream: builder.query<UserUpstreamResponse, number>({
       query: (id) => `/api/users/${id}/upstream`,
       providesTags: ["Users"],
@@ -1629,6 +1639,7 @@ export const {
   useGetUserQuery,
   useUpdateUserMutation,
   useDeleteUserMutation,
+  useSetUserPasswordMutation,
   useGetUserUpstreamQuery,
   useSyncUserUpstreamMutation,
   useGetPartnerAgentsQuery,

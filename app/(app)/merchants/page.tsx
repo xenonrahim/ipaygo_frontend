@@ -18,6 +18,7 @@ import { CreateAccountDrawer } from "../directory/CreateAccountDrawer";
 import { DeleteAccountModal } from "../directory/DeleteAccountModal";
 import { UserRatesModal } from "@/components/ui/UserRatesModal";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { SetPasswordModal } from "@/components/ui/SetPasswordModal";
 import { UserActivityModal } from "@/components/ui/UserActivityModal";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
@@ -85,6 +86,7 @@ export default function MerchantsPage() {
   } | null>(null);
   const [activityTarget, setActivityTarget] = useState<{ user: User; status: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<User | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   const { data, isLoading, refetch } = useGetUsersQuery({ role: "merchant" });
@@ -194,6 +196,9 @@ export default function MerchantsPage() {
     }
     if (canUpdateUsers) {
       items.push({ label: "Edit profile", icon: <Icon.Edit width={14} height={14} />, onClick: () => setEditTarget(m) });
+    }
+    if (isAdmin) {
+      items.push({ label: "Change password", icon: <Icon.Lock width={14} height={14} />, onClick: () => setPasswordTarget(m) });
     }
     if (isAdmin) {
       items.push({
@@ -466,6 +471,9 @@ export default function MerchantsPage() {
       />
       {canDeleteUsers && (
         <DeleteAccountModal target={deleteTarget} onClose={() => setDeleteTarget(null)} />
+      )}
+      {isAdmin && (
+        <SetPasswordModal user={passwordTarget} onClose={() => setPasswordTarget(null)} />
       )}
     </>
   );
