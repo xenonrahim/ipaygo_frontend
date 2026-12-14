@@ -744,9 +744,9 @@ $response = json_decode(curl_exec($ch), true);`;
             <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               <div className="rounded-2xl border border-line bg-sunken/30 p-3.5 lg:col-span-8">
                 <p className="mb-2.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                  Accept Payments (Pay-In) · Choose 1 of 2 Ways
+                  {allowH2H ? "Accept Payments (Pay-In) · Choose 1 of 2 Ways" : "Accept Payments (Pay-In)"}
                 </p>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className={cn("grid grid-cols-1 gap-3", allowH2H && "sm:grid-cols-2")}>
                   <button
                     type="button"
                     onClick={() => switchMode("gateway", true)}
@@ -755,13 +755,13 @@ $response = json_decode(curl_exec($ch), true);`;
                     <Card
                       className={cn(
                         "h-full p-4 transition-all",
-                        docMode === "gateway"
+                        effectiveMode === "gateway"
                           ? "border-brand-300 ring-2 ring-brand-500/15"
                           : "hover:border-slate-300"
                       )}
                     >
                       <Badge className="mb-2 bg-brand-50 text-brand-700 ring-brand-600/15">
-                        Option 1 · Payment Gateway
+                        {allowH2H ? "Option 1 · Payment Gateway" : "Payment Gateway"}
                       </Badge>
                       <h3 className="text-[14.5px] font-semibold text-slate-900">
                         Universal Payment Gateway Page
@@ -772,31 +772,33 @@ $response = json_decode(curl_exec($ch), true);`;
                       </p>
                     </Card>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => switchMode("h2h", true)}
-                    className="text-left cursor-pointer"
-                  >
-                    <Card
-                      className={cn(
-                        "h-full p-4 transition-all",
-                        docMode === "h2h"
-                          ? "border-emerald-300 ring-2 ring-emerald-500/15"
-                          : "hover:border-slate-300"
-                      )}
+                  {allowH2H && (
+                    <button
+                      type="button"
+                      onClick={() => switchMode("h2h", true)}
+                      className="text-left cursor-pointer"
                     >
-                      <Badge className="mb-2 bg-emerald-50 text-emerald-700 ring-emerald-600/15">
-                        Option 2 · H2H API (Custom UI)
-                      </Badge>
-                      <h3 className="text-[14.5px] font-semibold text-slate-900">
-                        Host-to-Host Direct JSON API
-                      </h3>
-                      <p className="mt-1 text-[12px] leading-relaxed text-slate-600">
-                        Fetch numbers via <code className="font-mono text-slate-800">GET /api/h2h/methods</code>,
-                        initiate payment, and submit TrxID.
-                      </p>
-                    </Card>
-                  </button>
+                      <Card
+                        className={cn(
+                          "h-full p-4 transition-all",
+                          effectiveMode === "h2h"
+                            ? "border-emerald-300 ring-2 ring-emerald-500/15"
+                            : "hover:border-slate-300"
+                        )}
+                      >
+                        <Badge className="mb-2 bg-emerald-50 text-emerald-700 ring-emerald-600/15">
+                          Option 2 · H2H API (Custom UI)
+                        </Badge>
+                        <h3 className="text-[14.5px] font-semibold text-slate-900">
+                          Host-to-Host Direct JSON API
+                        </h3>
+                        <p className="mt-1 text-[12px] leading-relaxed text-slate-600">
+                          Fetch numbers via <code className="font-mono text-slate-800">GET /api/h2h/methods</code>,
+                          initiate payment, and submit TrxID.
+                        </p>
+                      </Card>
+                    </button>
+                  )}
                 </div>
               </div>
 
