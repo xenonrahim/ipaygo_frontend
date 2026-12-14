@@ -139,3 +139,34 @@ body {
 
 /* Number tabular alignment for metrics */
 .tnum { font-variant-numeric: tabular-nums; }
+
+/* Checkout modal/card filled with the wallet's logo colour. The wallet-* parts
+   only change appearance inside a .wallet-surface. */
+.wallet-surface {
+  background: var(--color-brand-600);
+  border-color: transparent;
+}
+.wallet-surface .wallet-text,
+.wallet-surface label span { color: #fff; }
+.wallet-surface :focus-visible { outline-color: #fff; }
+.wallet-surface .wallet-band {
+  background: transparent;
+  border-color: rgb(255 255 255 / 0.25);
+  color: #fff;
+}
+.wallet-surface .wallet-track { background: rgb(255 255 255 / 0.3); }
+.wallet-surface .wallet-bar,
+.wallet-surface .wallet-box { background: #fff; }
+.wallet-surface .wallet-btn { background: #fff; color: var(--color-brand-700); }
+.wallet-surface .wallet-btn:hover { background: var(--color-brand-50); }
+.wallet-surface .wallet-btn-outline {
+  background: transparent;
+  border-color: rgb(255 255 255 / 0.65);
+  color: #fff;
+}
+.wallet-surface .wallet-btn-outline:hover { background: rgb(255 255 255 / 0.14); }
+.wallet-surface .wallet-error {
+  border-radius: 8px;
+  background: #fff;
+  padding: 6px 10px;
+}

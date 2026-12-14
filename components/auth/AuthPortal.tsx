@@ -474,8 +474,8 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field label="NID / Passport / Trade ID" required>
-                    <Input required value={kycNid} onChange={(e) => setKycNid(e.target.value)} placeholder="1234567890" />
+                  <Field label="NID / Passport / Trade ID" hint="optional">
+                    <Input value={kycNid} onChange={(e) => setKycNid(e.target.value)} placeholder="1234567890" />
                   </Field>
                   <Field label="Business / Shop name" hint="optional">
                     <Input value={kycBusiness} onChange={(e) => setKycBusiness(e.target.value)} placeholder="Acme Enterprise" />
@@ -586,12 +586,7 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
         />
 
         <div className="relative z-10 max-w-[420px] px-12">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-white/70 px-2.5 py-1 text-[11.5px] font-medium text-brand-700 backdrop-blur">
-            <Icon.Spark width={13} height={13} />
-            Go · PostgreSQL · Next.js
-          </span>
-
-          <h2 className="mt-5 text-[28px] font-semibold leading-[1.2] tracking-[-0.025em] text-slate-900">
+          <h2 className="text-[28px] font-semibold leading-[1.2] tracking-[-0.025em] text-slate-900">
             One console for every role in your gateway.
           </h2>
           <p className="mt-3 text-[14px] leading-6 text-slate-600">

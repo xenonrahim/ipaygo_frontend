@@ -557,8 +557,8 @@ export default function AccountPage() {
                     <Field label="Phone / Telegram" required>
                       <Input required value={kycPhone} onChange={(e) => setKycPhone(e.target.value)} placeholder="017XXXXXXXX" />
                     </Field>
-                    <Field label="NID / Passport / Trade ID" required>
-                      <Input required value={kycNid} onChange={(e) => setKycNid(e.target.value)} placeholder="1234567890" />
+                    <Field label="NID / Passport / Trade ID" hint="optional">
+                      <Input value={kycNid} onChange={(e) => setKycNid(e.target.value)} placeholder="1234567890" />
                     </Field>
                   </div>
                   <Field label="Business / Shop name" hint="optional">

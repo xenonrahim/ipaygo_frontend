@@ -1,12 +1,13 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useGetBrandSettingsQuery, useGetPublicEnvironmentQuery } from "@/store/apiSlice";
 import { Icon, Logo } from "@/components/ui/Icons";
 import { Badge, Button, Card, Field, Input } from "@/components/ui/primitives";
 import { cn, mfsTypeLabel } from "@/lib/cn";
 import { useInspectGuard } from "@/lib/useInspectGuard";
+import { readLang, saveLang, translate, type Lang } from "./i18n";
 
 interface PaymentSession {
   id: number;
@@ -49,11 +50,58 @@ interface AvailableChannel {
   available: number;
 }
 
-const CHANNEL_STYLE: Record<string, { label: string; cls: string; dot: string }> = {
-  bkash: { label: "bKash", cls: "bg-pink-50 text-pink-700 ring-pink-600/15", dot: "bg-pink-500" },
-  nagad: { label: "Nagad", cls: "bg-orange-50 text-orange-700 ring-orange-600/15", dot: "bg-orange-500" },
-  rocket: { label: "Rocket", cls: "bg-purple-50 text-purple-700 ring-purple-600/15", dot: "bg-purple-500" },
+const CHANNEL_STYLE: Record<string, { label: string }> = {
+  bkash: { label: "bKash" },
+  nagad: { label: "Nagad" },
+  rocket: { label: "Rocket" },
 };
+
+/** Re-points the brand-* colour utilities at the wallet's logo colour for everything inside. */
+function brandVars(shades: Record<number, string>): CSSProperties {
+  return Object.fromEntries(
+    Object.entries(shades).map(([k, v]) => [`--color-brand-${k}`, v])
+  ) as CSSProperties;
+}
+
+const CHANNEL_THEME: Record<string, CSSProperties> = {
+  bkash: brandVars({ 50: "#fdf2f7", 400: "#f062a0", 500: "#e2136e", 600: "#e2136e", 700: "#b80f59", 800: "#930c47" }),
+  nagad: brandVars({ 50: "#fff4ed", 400: "#f7941d", 500: "#ec1d24", 600: "#ec1d24", 700: "#c4161c", 800: "#9c1116" }),
+  rocket: brandVars({ 50: "#faf3fb", 400: "#b565bd", 500: "#8c3494", 600: "#8c3494", 700: "#742b7a", 800: "#5b2160" }),
+};
+
+/** Wallet logo on a white tile, so it reads on both white and wallet-coloured surfaces. */
+function WalletLogo({ method, className }: { method: string; className?: string }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={`/mfs/${method}.png`}
+      alt={CHANNEL_STYLE[method]?.label ?? method}
+      className={cn("shrink-0 rounded-xl border border-line bg-white object-contain p-0.5", className)}
+    />
+  );
+}
+
+function LangSwitch({ lang, onChange }: { lang: Lang; onChange: (lang: Lang) => void }) {
+  return (
+    <div role="group" aria-label="Language / ভাষা" className="inline-flex shrink-0 rounded-lg border border-line bg-white p-0.5">
+      {(["bn", "en"] as const).map((l) => (
+        <button
+          key={l}
+          type="button"
+          lang={l}
+          aria-pressed={lang === l}
+          onClick={() => onChange(l)}
+          className={cn(
+            "cursor-pointer rounded-md px-2 py-1 text-[11.5px] font-semibold leading-none transition-colors",
+            lang === l ? "bg-brand-600 text-white" : "text-slate-500 hover:text-slate-900"
+          )}
+        >
+          {l === "bn" ? "বাংলা" : "English"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function HostedCheckoutInner() {
   const params = useParams<{ token: string }>();
@@ -84,6 +132,14 @@ function HostedCheckoutInner() {
   // (the mismatch raised a hydration error and the Next.js "Issue" badge).
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const brand = mounted ? brandData?.brand : undefined;
+  const detectedLang = useSyncExternalStore(noopSubscribe, readLang, () => "en" as const);
+  const [chosenLang, setChosenLang] = useState<Lang | null>(null);
+  const lang = chosenLang ?? detectedLang;
+  const t = (text: string, vars?: Record<string, string | number>) => translate(lang, text, vars);
+  const changeLang = (next: Lang) => {
+    setChosenLang(next);
+    saveLang(next);
+  };
   const [copiedNum, setCopiedNum] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
   const [closeIn, setCloseIn] = useState<number | null>(null);
@@ -98,22 +154,20 @@ function HostedCheckoutInner() {
 
   // Tab title follows the payment state.
   useEffect(() => {
-    if (!session) {
-      document.title = `Checkout · ${brandName}`;
-      return;
-    }
-    const amount = `৳${session.amount.toLocaleString()}`;
-    document.title =
-      session.status === "completed"
-        ? `Payment successful · ${brandName}`
+    const amount = session ? `৳${session.amount.toLocaleString()}` : "";
+    const title = !session
+      ? "Checkout · {brand}"
+      : session.status === "completed"
+        ? "Payment successful · {brand}"
         : session.status === "pending"
-          ? `Payment pending · ${brandName}`
+          ? "Payment pending · {brand}"
           : session.status === "failed"
-            ? `Payment failed · ${brandName}`
+            ? "Payment failed · {brand}"
             : session.status === "verifying"
-              ? `Verifying ${amount} · ${brandName}`
-              : `Pay ${amount} · ${brandName}`;
-  }, [session, brandName]);
+              ? "Verifying {amount} · {brand}"
+              : "Pay {amount} · {brand}";
+    document.title = translate(lang, title, { amount, brand: brandName });
+  }, [session, brandName, lang]);
 
   // Load initial payment session
   useEffect(() => {
@@ -453,12 +507,19 @@ function HostedCheckoutInner() {
   };
 
   const ch = session
-    ? CHANNEL_STYLE[session.method.toLowerCase()] ?? {
-        label: session.method,
-        cls: "bg-slate-100 text-slate-700 ring-slate-500/15",
-        dot: "bg-slate-400",
-      }
+    ? CHANNEL_STYLE[session.method.toLowerCase()] ?? { label: session.method }
     : null;
+
+  const methodLabel = t(ch?.label || "MFS");
+  const merchantName = session?.merchant_name || t("the merchant");
+  const closeSec = closeIn ?? AUTO_CLOSE_SECONDS;
+  // While the customer is picking another method, no single wallet owns the page.
+  const theme = session && !choosingMethod ? CHANNEL_THEME[session.method.toLowerCase()] : undefined;
+
+  const methodKey = session?.method.toLowerCase() ?? "";
+  const hasLogo = methodKey in CHANNEL_STYLE;
+  // Result screens keep the white card so success/failure colours stay clear.
+  const surface = theme && session?.status === "initiated" ? "wallet-surface" : "";
 
   const showSenderPopup =
     mounted &&
@@ -485,42 +546,53 @@ function HostedCheckoutInner() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-10">
+    <div
+      lang={lang}
+      style={theme}
+      className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-10"
+    >
       {showSenderPopup && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Enter your number"
+          aria-label={t("Enter your number")}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-line bg-white p-5 shadow-pop">
+          <div className={cn("w-full max-w-sm rounded-2xl border border-line bg-white p-5 shadow-pop", surface)}>
+            <div className="mb-3 flex justify-end">
+              <LangSwitch lang={lang} onChange={changeLang} />
+            </div>
             <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
-                <Icon.Card width={18} height={18} />
-              </span>
+              {hasLogo ? (
+                <WalletLogo method={methodKey} className="h-12 w-12" />
+              ) : (
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+                  <Icon.Card width={18} height={18} />
+                </span>
+              )}
               <div>
-                <h2 className="text-[15px] font-semibold text-slate-900">Enter your number</h2>
-                <p className="text-[12px] text-slate-500">
-                  Enter the {ch?.label || "MFS"} number you will pay from
+                <h2 className="wallet-text text-[15px] font-semibold text-slate-900">{t("Enter your number")}</h2>
+                <p className="wallet-text text-[12px] text-slate-500">
+                  {t("Enter the {method} number you will pay from", { method: methodLabel })}
                 </p>
               </div>
             </div>
             <form onSubmit={handleConfirmSenderNumber} className="mt-4 space-y-3">
-              <Field label="Your mobile number" required>
+              <Field label={t("Your mobile number")} required>
                 <Input
                   type="tel"
                   value={senderNumber}
                   onChange={(e) => setSenderNumber(e.target.value)}
                   placeholder="01XXXXXXXXX"
                   autoFocus
-                  className="font-mono text-[14px]"
+                  className="font-mono text-[14px] focus:shadow-brand-500/15"
                 />
               </Field>
               {senderErr && (
-                <p className="text-[12px] font-medium text-rose-600">{senderErr}</p>
+                <p className="wallet-error text-[12px] font-medium text-rose-600">{t(senderErr)}</p>
               )}
-              <Button type="submit" variant="primary" className="w-full">
-                Continue to Payment
+              <Button type="submit" variant="primary" className="wallet-btn w-full">
+                {t("Continue to Payment")}
               </Button>
             </form>
           </div>
@@ -545,14 +617,15 @@ function HostedCheckoutInner() {
                 {brandName}
               </span>
               <span className="mt-0.5 block text-[11px] text-slate-400">
-                Secure MFS Checkout
+                {t("Secure MFS Checkout")}
               </span>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
+            <LangSwitch lang={lang} onChange={changeLang} />
             {session?.test_mode && (
               <Badge className="bg-amber-50 text-amber-700 ring-amber-600/15">
-                Test Mode
+                {t("Test Mode")}
               </Badge>
             )}
             <span
@@ -565,25 +638,25 @@ function HostedCheckoutInner() {
           </div>
         </div>
 
-        <Card className="overflow-hidden">
+        <Card className={cn("overflow-hidden", surface)}>
           {isActiveTimer && timeLeftSec !== null && (
             <div
               className={cn(
                 "border-b px-5 py-2.5",
                 timeLeftSec <= 15
-                  ? "border-rose-200 bg-rose-50/80 text-rose-700"
+                  ? "wallet-box border-rose-200 bg-rose-50/80 text-rose-700"
                   : timeLeftSec <= 60
-                    ? "border-amber-200 bg-amber-50/80 text-amber-800"
-                    : "border-line-soft bg-slate-50/80 text-slate-600"
+                    ? "wallet-box border-amber-200 bg-amber-50/80 text-amber-800"
+                    : "wallet-band border-line-soft bg-slate-50/80 text-slate-600"
               )}
             >
               <div className="flex items-center justify-between text-[12px] font-medium">
-                <span>Complete payment within</span>
+                <span>{t("Complete payment within")}</span>
                 <span className="tnum font-mono text-[13px] font-bold">
                   {formatCountdown(timeLeftSec)}
                 </span>
               </div>
-              <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-black/10">
+              <div className={cn("mt-1.5 h-1 w-full overflow-hidden rounded-full bg-black/10", timeLeftSec > 60 && "wallet-track")}>
                 <div
                   className={cn(
                     "h-full transition-all duration-1000",
@@ -591,7 +664,7 @@ function HostedCheckoutInner() {
                       ? "bg-rose-500"
                       : timeLeftSec <= 60
                         ? "bg-amber-500"
-                        : "bg-brand-600"
+                        : "wallet-bar bg-brand-600"
                   )}
                   style={{
                     width: `${Math.min(100, Math.max(0, (timeLeftSec / totalDurationSec) * 100))}%`,
@@ -604,7 +677,7 @@ function HostedCheckoutInner() {
             <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
               <span className="h-8 w-8 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
               <p className="text-[13px] font-medium text-slate-500">
-                Loading payment session…
+                {t("Loading payment session…")}
               </p>
             </div>
           ) : loadErr || !session ? (
@@ -613,10 +686,10 @@ function HostedCheckoutInner() {
                 <Icon.Alert width={20} height={20} />
               </div>
               <p className="text-[15px] font-semibold text-slate-900">
-                Invalid payment link
+                {t("Invalid payment link")}
               </p>
               <p className="mt-1 text-[12.5px] text-slate-500">
-                {loadErr ?? "This checkout session does not exist."}
+                {t(loadErr ?? "This checkout session does not exist.")}
               </p>
             </div>
           ) : session.status === "verifying" ? (
@@ -627,13 +700,16 @@ function HostedCheckoutInner() {
                 <span className="flex h-12 w-12 animate-spin items-center justify-center rounded-full border-[3px] border-brand-600 border-t-transparent" />
               </div>
               <p className="text-[16px] font-semibold text-slate-900">
-                Verifying payment…
+                {t("Verifying payment…")}
               </p>
               <p className="mt-1.5 max-w-xs text-[12.5px] leading-relaxed text-slate-500">
-                Confirming TrxID <span className="font-mono font-semibold text-slate-800">{session.trx_id}</span> with {brandName}. This usually takes a few seconds — please keep this page open.
+                {t("Confirming TrxID {trx} with {brand}. This usually takes a few seconds — please keep this page open.", {
+                  trx: session.trx_id,
+                  brand: brandName,
+                })}
               </p>
               <div className="mt-5 rounded-lg bg-sunken px-3 py-1.5 font-mono text-[11px] text-slate-500">
-                Ref: {session.reference}
+                {t("Ref: {ref}", { ref: session.reference })}
               </div>
               {session.redirect_url?.trim() && (
                 <button
@@ -642,7 +718,7 @@ function HostedCheckoutInner() {
                   onClick={handleCancel}
                   className="mt-4 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  {cancelling ? "Returning…" : `Return to ${session.merchant_name || "merchant"} (keeps pending)`}
+                  {cancelling ? t("Returning…") : t("Return to {merchant} (keeps pending)", { merchant: merchantName })}
                 </button>
               )}
             </div>
@@ -653,22 +729,22 @@ function HostedCheckoutInner() {
                 <Icon.Check width={26} height={26} />
               </div>
               <p className="text-[17px] font-bold text-slate-900">
-                Payment successful!
+                {t("Payment successful!")}
               </p>
               <p className="mt-1 text-[13px] text-slate-500">
-                ৳{session.amount.toLocaleString()} verified · TrxID{" "}
+                {t("{amount} verified", { amount: `৳${session.amount.toLocaleString()}` })} · TrxID{" "}
                 <span className="font-mono font-semibold text-slate-800">{session.trx_id}</span>
               </p>
               {closeBlocked ? (
                 <p className="mt-5 text-[12.5px] font-medium text-slate-600">
-                  Payment complete — you can now close this window.
+                  {t("Payment complete — you can now close this window.")}
                 </p>
               ) : (
                 <div className="mt-5 flex flex-col items-center gap-2">
                   <p className="text-[12px] text-brand-600">
                     {session.success_url?.trim() || session.redirect_url?.trim()
-                      ? `Returning to ${session.merchant_name || "the merchant"} in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`
-                      : `This window will close in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`}
+                      ? t("Returning to {merchant} in {sec}s…", { merchant: merchantName, sec: closeSec })
+                      : t("This window will close in {sec}s…", { sec: closeSec })}
                   </p>
                   <button
                     type="button"
@@ -676,8 +752,8 @@ function HostedCheckoutInner() {
                     className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     {session.success_url?.trim() || session.redirect_url?.trim()
-                      ? "Continue now"
-                      : "Close now"}
+                      ? t("Continue now")
+                      : t("Close now")}
                   </button>
                 </div>
               )}
@@ -689,10 +765,10 @@ function HostedCheckoutInner() {
                 <Icon.Alert width={26} height={26} />
               </div>
               <p className="text-[17px] font-bold text-slate-900">
-                Time expired · Payment pending
+                {t("Time expired · Payment pending")}
               </p>
               <p className="mt-1 max-w-xs text-[13px] text-slate-500">
-                The checkout window closed because payment was not completed in time. This session is now marked as pending.
+                {t("The checkout window closed because payment was not completed in time. This session is now marked as pending.")}
               </p>
               {session.trx_id && (
                 <p className="mt-2 font-mono text-[12px] text-slate-500">
@@ -701,21 +777,21 @@ function HostedCheckoutInner() {
               )}
               {closeBlocked ? (
                 <p className="mt-5 text-[12.5px] font-medium text-slate-600">
-                  Session pending — you can now close this window.
+                  {t("Session pending — you can now close this window.")}
                 </p>
               ) : (
                 <div className="mt-5 flex flex-col items-center gap-2">
                   <p className="text-[12px] text-amber-700">
                     {session.redirect_url?.trim()
-                      ? `Returning to ${session.merchant_name || "the merchant"} in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`
-                      : `This window will close in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`}
+                      ? t("Returning to {merchant} in {sec}s…", { merchant: merchantName, sec: closeSec })
+                      : t("This window will close in {sec}s…", { sec: closeSec })}
                   </p>
                   <button
                     type="button"
                     onClick={finishCheckout}
                     className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    {session.redirect_url?.trim() ? "Continue now" : "Close now"}
+                    {session.redirect_url?.trim() ? t("Continue now") : t("Close now")}
                   </button>
                 </div>
               )}
@@ -727,28 +803,28 @@ function HostedCheckoutInner() {
                 <Icon.Alert width={26} height={26} />
               </div>
               <p className="text-[17px] font-bold text-slate-900">
-                Payment cancelled
+                {t("Payment cancelled")}
               </p>
               <p className="mt-1.5 max-w-[300px] text-[13px] leading-relaxed text-slate-500">
-                This payment was cancelled. No funds were moved.
+                {t("This payment was cancelled. No funds were moved.")}
               </p>
               {closeBlocked ? (
                 <p className="mt-5 text-[12.5px] font-medium text-slate-600">
-                  Cancelled — you can close this window.
+                  {t("Cancelled — you can close this window.")}
                 </p>
               ) : (
                 <div className="mt-5 flex flex-col items-center gap-2">
                   <p className="text-[12px] text-slate-500">
                     {session.redirect_url?.trim()
-                      ? `Returning to ${session.merchant_name || "the merchant"} in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`
-                      : `This window will close in ${closeIn ?? AUTO_CLOSE_SECONDS}s…`}
+                      ? t("Returning to {merchant} in {sec}s…", { merchant: merchantName, sec: closeSec })
+                      : t("This window will close in {sec}s…", { sec: closeSec })}
                   </p>
                   <button
                     type="button"
                     onClick={finishCheckout}
                     className="cursor-pointer rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    {session.redirect_url?.trim() ? `Return to ${session.merchant_name || "merchant"} now` : "Close now"}
+                    {session.redirect_url?.trim() ? t("Return to {merchant} now", { merchant: merchantName }) : t("Close now")}
                   </button>
                 </div>
               )}
@@ -760,10 +836,10 @@ function HostedCheckoutInner() {
                 <Icon.Alert width={26} height={26} />
               </div>
               <p className="text-[17px] font-bold text-slate-900">
-                Payment rejected
+                {t("Payment rejected")}
               </p>
               <p className="mt-1 text-[13px] text-slate-500">
-                We could not verify this payment, or it was rejected.
+                {t("We could not verify this payment, or it was rejected.")}
               </p>
               {session.trx_id && (
                 <p className="mt-2 font-mono text-[12px] text-slate-500">
@@ -780,7 +856,7 @@ function HostedCheckoutInner() {
                   }}
                   className="cursor-pointer rounded-lg border border-slate-200 bg-white px-4 py-2 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Try again with the correct TrxID
+                  {t("Try again with the correct TrxID")}
                 </button>
                 <button
                   type="button"
@@ -788,36 +864,34 @@ function HostedCheckoutInner() {
                   onClick={handleCancel}
                   className="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-[13px] font-semibold text-rose-700 hover:bg-rose-100"
                 >
-                  Cancel payment
+                  {t("Cancel payment")}
                 </button>
               </div>
             </div>
           ) : (
             /* Initiated Checkout Form */
             <>
-              <div className="border-b border-line-soft bg-sunken/50 px-6 py-5">
+              <div className="wallet-band border-b border-line-soft bg-sunken/50 px-6 py-5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-[11.5px] font-medium text-slate-500">
-                      Pay to {session.merchant_name || "Merchant"}
+                    <p className="wallet-text text-[11.5px] font-medium text-slate-500">
+                      {t("Pay to {merchant}", { merchant: merchantName })}
                     </p>
-                    <p className="tnum mt-0.5 text-[28px] font-bold tracking-[-0.02em] text-slate-900">
+                    <p className="wallet-text tnum mt-0.5 text-[28px] font-bold tracking-[-0.02em] text-slate-900">
                       ৳{session.amount.toLocaleString()}
                     </p>
                   </div>
                   {ch && (
-                    <div className="text-right">
-                      <Badge className={ch.cls} dot={ch.dot}>
-                        {ch.label}
-                      </Badge>
-                      <p className="mt-1 text-[11px] font-semibold text-slate-500">
-                        {mfsTypeLabel(session.mfs_type)}
+                    <div className="flex flex-col items-end">
+                      {hasLogo && <WalletLogo method={methodKey} className="h-14 w-14" />}
+                      <p className="wallet-text mt-1 text-[11px] font-semibold text-slate-500">
+                        {t(ch.label)} · {t(mfsTypeLabel(session.mfs_type))}
                       </p>
                     </div>
                   )}
                 </div>
                 {session.note && (
-                  <p className="mt-2 truncate text-[12px] text-slate-500">
+                  <p className="wallet-text mt-2 truncate text-[12px] text-slate-500">
                     {session.note}
                   </p>
                 )}
@@ -827,21 +901,26 @@ function HostedCheckoutInner() {
                 <div className="space-y-4 p-6">
                   <div className="flex items-center justify-between">
                     <p className="text-[12.5px] font-semibold text-slate-800">
-                      Select payment method &amp; account type
+                      {t("Select payment method & account type")}
                     </p>
-                    <span className="text-[11px] text-slate-400">Instant round-robin</span>
+                    <span className="text-[11px] text-slate-400">{t("Instant round-robin")}</span>
                   </div>
 
                   {selectingChannel ? (
                     <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-line bg-sunken/40 py-10 text-center">
                       <span className="h-7 w-7 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
                       <p className="text-[12.5px] font-medium text-slate-600">
-                        Assigning {selectingChannel.replace(":", " · ")} receiving number…
+                        {t("Assigning {method} receiving number…", {
+                          method: selectingChannel
+                            .split(":")
+                            .map((part, i) => t(i === 0 ? CHANNEL_STYLE[part]?.label ?? part : mfsTypeLabel(part)))
+                            .join(" · "),
+                        })}
                       </p>
                     </div>
                   ) : availableChannels.length === 0 ? (
                     <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-center text-[12.5px] text-amber-800">
-                      No online MFS channels are available right now. Please try again shortly.
+                      {t("No online MFS channels are available right now. Please try again shortly.")}
                     </div>
                   ) : (
                     <div className="space-y-2.5">
@@ -852,14 +931,16 @@ function HostedCheckoutInner() {
                         return (
                           <div
                             key={m}
+                            style={CHANNEL_THEME[m]}
                             className="rounded-xl border border-line bg-white p-3.5 transition-colors hover:border-slate-300"
                           >
                             <div className="mb-2.5 flex items-center justify-between">
-                              <Badge className={st.cls} dot={st.dot}>
-                                {st.label}
-                              </Badge>
+                              <span className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+                                <WalletLogo method={m} className="h-10 w-10" />
+                                {t(st.label)}
+                              </span>
                               <span className="text-[11px] text-slate-400">
-                                {list.reduce((acc, c) => acc + c.available, 0)} online
+                                {t("{count} online", { count: list.reduce((acc, c) => acc + c.available, 0) })}
                               </span>
                             </div>
                             <div className="grid grid-cols-3 gap-2">
@@ -870,7 +951,7 @@ function HostedCheckoutInner() {
                                   onClick={() => selectChannel(c.method, c.mfs_type)}
                                   className="cursor-pointer rounded-lg border border-line bg-sunken/50 px-2.5 py-2 text-center text-[12px] font-semibold text-slate-700 transition-all hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700"
                                 >
-                                  {mfsTypeLabel(c.mfs_type)}
+                                  {t(mfsTypeLabel(c.mfs_type))}
                                 </button>
                               ))}
                             </div>
@@ -882,7 +963,7 @@ function HostedCheckoutInner() {
 
                   {selectErr && (
                     <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700">
-                      {selectErr}
+                      {t(selectErr)}
                     </div>
                   )}
 
@@ -893,15 +974,15 @@ function HostedCheckoutInner() {
                     onClick={handleCancel}
                     className="w-full"
                   >
-                    Cancel payment
+                    {t("Cancel payment")}
                   </Button>
                 </div>
               ) : (
               <form onSubmit={handleSubmit} className="space-y-4 p-6">
                 {session.mfs_number && (
-                  <div className="rounded-xl border border-line bg-sunken/40 p-4">
+                  <div className="wallet-box rounded-xl border border-line bg-sunken/40 p-4">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                      Send money / cash-in to this {ch?.label} number
+                      {t("Send money / cash-in to this {method} number", { method: methodLabel })}
                     </p>
                     <div className="mt-1.5 flex items-center justify-between gap-2">
                       <span className="font-mono text-[18px] font-bold tracking-wide text-slate-900">
@@ -914,28 +995,28 @@ function HostedCheckoutInner() {
                         icon={<Icon.Copy width={13} height={13} />}
                         onClick={copyNumber}
                       >
-                        {copiedNum ? "Copied" : "Copy"}
+                        {copiedNum ? t("Copied") : t("Copy")}
                       </Button>
                     </div>
                   </div>
                 )}
 
                 <Field
-                  label="Transaction ID (TrxID)"
-                  hint={session.test_mode ? "Success: TRXSUCCESS · Pending: TRXPENDING · Reject: TRXFAIL" : undefined}
+                  label={t("Transaction ID (TrxID)")}
+                  hint={session.test_mode ? t("Success: TRXSUCCESS · Pending: TRXPENDING · Reject: TRXFAIL") : undefined}
                   required
                 >
                   <Input
                     value={trxId}
                     onChange={(e) => setTrxId(e.target.value)}
-                    placeholder={session.test_mode ? "TRXSUCCESS, TRXPENDING, or TRXFAIL" : "e.g. TRX987654321"}
-                    className="font-mono uppercase"
+                    placeholder={t(session.test_mode ? "TRXSUCCESS, TRXPENDING, or TRXFAIL" : "e.g. TRX987654321")}
+                    className="font-mono uppercase focus:shadow-brand-500/15"
                   />
                 </Field>
 
                 {session.test_mode && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] text-amber-900">
-                    <span>Test TrxIDs:</span>
+                  <div className="wallet-box flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] text-amber-900">
+                    <span>{t("Test TrxIDs:")}</span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
@@ -963,7 +1044,7 @@ function HostedCheckoutInner() {
                 )}
 
                 {submitErr && (
-                  <p className="text-[12.5px] font-medium text-rose-600">{submitErr}</p>
+                  <p className="wallet-error text-[12.5px] font-medium text-rose-600">{t(submitErr)}</p>
                 )}
 
                 <div className="space-y-2">
@@ -971,9 +1052,9 @@ function HostedCheckoutInner() {
                     type="submit"
                     variant="primary"
                     loading={submitting}
-                    className="w-full"
+                    className="wallet-btn w-full"
                   >
-                    Verify &amp; Submit Payment
+                    {t("Verify & Submit Payment")}
                   </Button>
                   <div className={cn("grid gap-2", availableChannels.length > 0 ? "grid-cols-2" : "grid-cols-1")}>
                     {availableChannels.length > 0 && (
@@ -981,9 +1062,9 @@ function HostedCheckoutInner() {
                         type="button"
                         variant="secondary"
                         onClick={() => setChoosingMethod(true)}
-                        className="w-full"
+                        className="wallet-btn-outline w-full"
                       >
-                        Back
+                        {t("Back")}
                       </Button>
                     )}
                     <Button
@@ -991,15 +1072,15 @@ function HostedCheckoutInner() {
                       variant="ghost"
                       loading={cancelling}
                       onClick={handleCancel}
-                      className="w-full border border-rose-200 text-rose-700 hover:bg-rose-50"
+                      className="wallet-btn-outline w-full border border-rose-200 text-rose-700 hover:bg-rose-50"
                     >
-                      Cancel payment
+                      {t("Cancel payment")}
                     </Button>
                   </div>
                 </div>
 
-                <p className="text-center font-mono text-[11px] text-slate-400">
-                  Ref: {session.reference}
+                <p className="wallet-text text-center font-mono text-[11px] text-slate-400">
+                  {t("Ref: {ref}", { ref: session.reference })}
                 </p>
               </form>
               )}
@@ -1007,15 +1088,8 @@ function HostedCheckoutInner() {
           )}
         </Card>
 
-        {(brand?.support_email || brand?.support_phone || brand?.footer_text) && (
-          <div className="space-y-1 text-center text-[11.5px] text-slate-400">
-            {(brand?.support_email || brand?.support_phone) && (
-              <p>
-                Support: {[brand?.support_email, brand?.support_phone].filter(Boolean).join(" · ")}
-              </p>
-            )}
-            {brand?.footer_text && <p>{brand.footer_text}</p>}
-          </div>
+        {brand?.footer_text && (
+          <p className="text-center text-[11.5px] text-slate-400">{brand.footer_text}</p>
         )}
       </div>
     </div>
