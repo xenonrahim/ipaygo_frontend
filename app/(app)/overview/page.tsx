@@ -249,6 +249,9 @@ export default function OverviewPage() {
   const recentTx = txns.slice(0, 8);
 
   const rs = roleStyle(user.role);
+  const kycLocked = Boolean(
+    user.role !== "admin" && user.kyc_status && user.kyc_status !== "verified"
+  );
 
   const kpis = canReadUsers
     ? [
@@ -317,7 +320,49 @@ export default function OverviewPage() {
 
   return (
     <>
-      {canRequestMove && user.role !== "merchant" && (
+      {kycLocked && (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-white p-5 shadow-card">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <Icon.Lock width={20} height={20} />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-[14.5px] font-semibold text-slate-900">
+                    {user.kyc_status === "rejected"
+                      ? "Account Verification Rejected"
+                      : "Account Pending Admin Verification"}
+                  </h2>
+                  <Badge
+                    className={
+                      user.kyc_status === "rejected"
+                        ? "bg-rose-50 text-rose-700 ring-rose-600/20"
+                        : "bg-amber-50 text-amber-700 ring-amber-600/20"
+                    }
+                    dot={user.kyc_status === "rejected" ? "bg-rose-500" : "bg-amber-500"}
+                  >
+                    {user.kyc_status === "rejected" ? "Rejected" : "Pending"}
+                  </Badge>
+                </div>
+                <p className="mt-1 text-[12.5px] leading-5 text-slate-500">
+                  {user.kyc_status === "rejected"
+                    ? user.kyc_note || "Your KYC submission was rejected. Please update your details and resubmit."
+                    : "All modules (Transactions, MFS Accounts, Reports, and Deposits/Withdrawals) are disabled until an administrator verifies your account."}
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/account"
+              className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-brand-600 px-4 text-[12.5px] font-semibold text-white transition-colors hover:bg-brand-700"
+            >
+              {user.kyc_status === "rejected" ? "Resubmit KYC" : "View KYC Details"}
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {!kycLocked && canRequestMove && user.role !== "merchant" && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white px-4 py-3 shadow-card">
           <div>
             <p className="text-[13.5px] font-semibold text-slate-900">
@@ -584,7 +629,49 @@ export default function OverviewPage() {
           )}
         </div>
       </div>
-      {canRequestMove && user.role !== "merchant" && (
+      {kycLocked && (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-white p-5 shadow-card">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <Icon.Lock width={20} height={20} />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-[14.5px] font-semibold text-slate-900">
+                    {user.kyc_status === "rejected"
+                      ? "Account Verification Rejected"
+                      : "Account Pending Admin Verification"}
+                  </h2>
+                  <Badge
+                    className={
+                      user.kyc_status === "rejected"
+                        ? "bg-rose-50 text-rose-700 ring-rose-600/20"
+                        : "bg-amber-50 text-amber-700 ring-amber-600/20"
+                    }
+                    dot={user.kyc_status === "rejected" ? "bg-rose-500" : "bg-amber-500"}
+                  >
+                    {user.kyc_status === "rejected" ? "Rejected" : "Pending"}
+                  </Badge>
+                </div>
+                <p className="mt-1 text-[12.5px] leading-5 text-slate-500">
+                  {user.kyc_status === "rejected"
+                    ? user.kyc_note || "Your KYC submission was rejected. Please update your details and resubmit."
+                    : "All modules (Transactions, MFS Accounts, Reports, and Deposits/Withdrawals) are disabled until an administrator verifies your account."}
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/account"
+              className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-brand-600 px-4 text-[12.5px] font-semibold text-white transition-colors hover:bg-brand-700"
+            >
+              {user.kyc_status === "rejected" ? "Resubmit KYC" : "View KYC Details"}
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {!kycLocked && canRequestMove && user.role !== "merchant" && (
         <>
           <RequestDrawer
             open={reqOpen}

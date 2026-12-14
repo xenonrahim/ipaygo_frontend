@@ -25,15 +25,45 @@ function NavLinkItem({
   active,
   rail,
   nested = false,
+  disabled = false,
   onNavigate,
 }: {
   item: Omit<NavLeaf, "section">;
   active: boolean;
   rail: boolean;
   nested?: boolean;
+  disabled?: boolean;
   onNavigate: () => void;
 }) {
   const Ico = Icon[item.icon];
+  if (disabled) {
+    return (
+      <div
+        aria-disabled="true"
+        title={`${item.label} — Locked until KYC is verified`}
+        className={cn(
+          "group relative flex cursor-not-allowed select-none items-center rounded-lg font-medium text-slate-400 opacity-50",
+          rail
+            ? "h-10 justify-center"
+            : nested
+              ? "h-8.5 gap-2.5 px-2.5 text-[13px]"
+              : "h-9.5 gap-2.5 px-2.5 text-[13.5px]"
+        )}
+      >
+        <Ico
+          width={nested ? 16 : 18}
+          height={nested ? 16 : 18}
+          className="shrink-0 text-slate-400"
+        />
+        {!rail && (
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="truncate">{item.label}</span>
+            <Icon.Lock width={12} height={12} className="ml-auto shrink-0 text-slate-400" />
+          </span>
+        )}
+      </div>
+    );
+  }
   return (
     <Link
       href={item.href}
@@ -221,6 +251,11 @@ export function Sidebar() {
   if (!user) return null;
 
   const rs = roleStyle(user.role);
+  const kycLocked = Boolean(
+    user.role !== "admin" && user.kyc_status && user.kyc_status !== "verified"
+  );
+  const isAllowedWhileLocked = (href: string) =>
+    href === "/overview" || href === "/account";
   const close = () => {
     setFlyout(null);
     dispatch(toggleSidebar(false));
@@ -360,6 +395,7 @@ export function Sidebar() {
                           item={item}
                           active={isHrefActive(pathname, item.href)}
                           rail={rail}
+                          disabled={kycLocked && !isAllowedWhileLocked(item.href)}
                           onNavigate={close}
                         />
                       </li>

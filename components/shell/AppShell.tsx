@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useAppSelector } from "@/store/hooks";
 import { useGetNoticesQuery } from "@/store/apiSlice";
 import { Sidebar } from "@/components/shell/Sidebar";
@@ -18,6 +19,7 @@ const NOTICE_STYLE: Record<string, string> = {
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const collapsed = useAppSelector((s) => s.ui.sidebarCollapsed);
   const user = useAppSelector((s) => s.auth.user);
   const { data: noticeData } = useGetNoticesQuery(undefined, { skip: !user });
@@ -25,6 +27,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const activeNotices = (noticeData?.notices ?? []).filter((n) => !dismissedIds.includes(n.id));
   const kycBlocked =
     user && user.role !== "admin" && user.kyc_status && user.kyc_status !== "verified";
+  const moduleLocked =
+    Boolean(kycBlocked) && pathname !== "/overview" && pathname !== "/account";
 
   return (
     <div className="min-h-screen overflow-x-clip bg-canvas">
@@ -104,7 +108,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Link>
               </div>
             )}
-            {children}
+            {moduleLocked ? (
+              <div className="mx-auto mt-6 max-w-lg rounded-2xl border border-line bg-white p-6 text-center shadow-card">
+                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                  <Icon.Lock width={22} height={22} />
+                </div>
+                <h2 className="text-[16px] font-semibold text-slate-900">
+                  Module Locked — KYC Verification Required
+                </h2>
+                <p className="mt-1.5 text-[13px] leading-5 text-slate-500">
+                  {user?.kyc_status === "rejected"
+                    ? "Your KYC verification was rejected. Please update and resubmit your KYC details to unlock this module."
+                    : "Your account is awaiting admin verification. All other modules are disabled until your KYC is approved."}
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                  <Link
+                    href="/overview"
+                    className="inline-flex h-9 items-center justify-center rounded-lg border border-line bg-white px-4 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                  >
+                    Go to Dashboard
+                  </Link>
+                  <Link
+                    href="/account"
+                    className="inline-flex h-9 items-center justify-center rounded-lg bg-brand-600 px-4 text-[13px] font-medium text-white transition-colors hover:bg-brand-700"
+                  >
+                    {user?.kyc_status === "rejected" ? "Resubmit KYC" : "View KYC Status"}
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              children
+            )}
           </div>
         </main>
       </div>
