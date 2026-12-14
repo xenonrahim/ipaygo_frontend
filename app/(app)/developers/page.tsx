@@ -165,7 +165,9 @@ export default function DevelopersPage() {
   const { data: devData } = useGetDeveloperConfigQuery(undefined, { skip: !user });
   const { data: rlData } = useGetDeveloperRateLimitsQuery(undefined, { skip: !user });
   const { data: envData } = useGetPublicEnvironmentQuery(undefined, { skip: !user });
-  const allowAllMethods = envData?.environment?.gatewayAllMethods !== false;
+  const optMode = envData?.environment?.gatewayOptionMode;
+  const allowOption1 = optMode ? optMode !== "option2" : envData?.environment?.gatewayAllMethods !== false;
+  const allowOption2 = optMode ? optMode !== "option1" : envData?.environment?.gatewayDirectMethod !== false;
   const {
     data: sandboxTxnsData,
     isFetching: loadingSandboxTxns,
@@ -315,7 +317,7 @@ export default function DevelopersPage() {
         {
           name: "Payment Gateway",
           item: [
-            ...(allowAllMethods
+            ...(allowOption1
               ? [
                   {
                     name: "Payment Gateway: Create (All Methods)",
@@ -346,35 +348,39 @@ export default function DevelopersPage() {
                   },
                 ]
               : []),
-            {
-              name: "Payment Gateway: Create (Direct Method)",
-              event: savePaymentVarsEvent,
-              request: {
-                method: "POST",
-                header: [
-                  { key: "Content-Type", value: "application/json" },
-                  { key: "X-Public-Key", value: "{{publishable_key}}" },
-                  { key: "X-API-Key", value: "{{secret_key}}" },
-                ],
-                body: {
-                  mode: "raw",
-                  raw: JSON.stringify(
-                    {
-                      amount: 1100,
-                      method: "bkash",
-                      mfs_type: "agent",
-                      reference: isSandbox ? "GW-SANDBOX-1002" : "GW-1002",
-                      note: isSandbox ? "Sandbox Direct Gateway #1002" : "Direct Gateway #1002",
+            ...(allowOption2
+              ? [
+                  {
+                    name: "Payment Gateway: Create (Direct Method)",
+                    event: savePaymentVarsEvent,
+                    request: {
+                      method: "POST",
+                      header: [
+                        { key: "Content-Type", value: "application/json" },
+                        { key: "X-Public-Key", value: "{{publishable_key}}" },
+                        { key: "X-API-Key", value: "{{secret_key}}" },
+                      ],
+                      body: {
+                        mode: "raw",
+                        raw: JSON.stringify(
+                          {
+                            amount: 1100,
+                            method: "bkash",
+                            mfs_type: "agent",
+                            reference: isSandbox ? "GW-SANDBOX-1002" : "GW-1002",
+                            note: isSandbox ? "Sandbox Direct Gateway #1002" : "Direct Gateway #1002",
+                          },
+                          null,
+                          2
+                        ),
+                      },
+                      url: "{{base_url}}/h2h/gateway/create",
+                      description:
+                        "Option 2 (Direct Method & Type): Pre-assigns a receiving number immediately using round-robin + SIM status, and opens payment_url directly on the Pay screen.",
                     },
-                    null,
-                    2
-                  ),
-                },
-                url: "{{base_url}}/h2h/gateway/create",
-                description:
-                  "Option 2 (Direct Method & Type): Pre-assigns a receiving number immediately using round-robin + SIM status, and opens payment_url directly on the Pay screen.",
-              },
-            },
+                  },
+                ]
+              : []),
             {
               name: "Payment Gateway: Track Status",
               request: {

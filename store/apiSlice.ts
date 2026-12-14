@@ -248,10 +248,14 @@ export interface GatewayRoutingConfig {
   routingMode: "primary_failover" | "channel_based" | "round_robin";
 }
 
+export type GatewayOptionMode = "all" | "option1" | "option2";
+
 export interface EnvironmentConfig {
   maintenance: boolean;
   testMode: boolean;
   gatewayAllMethods?: boolean;
+  gatewayDirectMethod?: boolean;
+  gatewayOptionMode?: GatewayOptionMode;
 }
 
 export interface PaymentSession {

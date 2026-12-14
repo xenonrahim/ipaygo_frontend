@@ -480,23 +480,26 @@ const ERROR_CODES = [
 export default function PublicDevelopersPage() {
   const { token, hydrated } = useAppSelector((s) => s.auth);
   const { data: envData } = useGetPublicEnvironmentQuery();
-  const allowAllMethods = envData?.environment?.gatewayAllMethods !== false;
+  const optMode = envData?.environment?.gatewayOptionMode;
+  const allowOption1 = optMode ? optMode !== "option2" : envData?.environment?.gatewayAllMethods !== false;
+  const allowOption2 = optMode ? optMode !== "option1" : envData?.environment?.gatewayDirectMethod !== false;
   const [docMode, setDocMode] = useState<DocMode>("gateway");
   const [docEnv, setDocEnv] = useState<"live" | "sandbox">("live");
   const [docAction, setDocAction] = useState<DocAction>("hosted_initiate");
   const [docLang, setDocLang] = useState<DocLang>("curl");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const visibleEndpoints = ENDPOINTS.filter(
-    (e) => e.mode === docMode && (allowAllMethods || e.id !== "hosted_initiate")
-  );
+  const isEndpointVisible = (e: EndpointDef) => {
+    if (!allowOption1 && e.id === "hosted_initiate") return false;
+    if (!allowOption2 && e.id === "gateway_direct") return false;
+    return true;
+  };
+  const visibleEndpoints = ENDPOINTS.filter((e) => e.mode === docMode && isEndpointVisible(e));
   const activeEp = visibleEndpoints.find((e) => e.id === docAction) ?? visibleEndpoints[0];
 
   const switchMode = (mode: DocMode, scrollToEndpoints = false) => {
     setDocMode(mode);
-    const first = ENDPOINTS.find(
-      (e) => e.mode === mode && (allowAllMethods || e.id !== "hosted_initiate")
-    );
+    const first = ENDPOINTS.find((e) => e.mode === mode && isEndpointVisible(e));
     if (first) setDocAction(first.id);
     if (scrollToEndpoints && typeof document !== "undefined") {
       document.getElementById("endpoints")?.scrollIntoView({ behavior: "smooth", block: "start" });

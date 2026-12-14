@@ -135,13 +135,28 @@ export default function SystemSettingsPage() {
   const maintenance = envData?.environment?.maintenance ?? false;
   const testMode = envData?.environment?.testMode ?? true;
   const gatewayAllMethods = envData?.environment?.gatewayAllMethods ?? true;
+  const gatewayDirectMethod = envData?.environment?.gatewayDirectMethod ?? true;
+  const gatewayOptionMode =
+    envData?.environment?.gatewayOptionMode ??
+    (gatewayAllMethods && !gatewayDirectMethod
+      ? "option1"
+      : !gatewayAllMethods && gatewayDirectMethod
+        ? "option2"
+        : "all");
 
-  const toggleEnv = async (patch: { maintenance?: boolean; testMode?: boolean; gatewayAllMethods?: boolean }) => {
+  const toggleEnv = async (patch: {
+    maintenance?: boolean;
+    testMode?: boolean;
+    gatewayOptionMode?: "all" | "option1" | "option2";
+  }) => {
+    const nextMode = patch.gatewayOptionMode ?? gatewayOptionMode;
     try {
       await saveEnvironment({
         maintenance: patch.maintenance ?? maintenance,
         testMode: patch.testMode ?? testMode,
-        gatewayAllMethods: patch.gatewayAllMethods ?? gatewayAllMethods,
+        gatewayOptionMode: nextMode,
+        gatewayAllMethods: nextMode !== "option2",
+        gatewayDirectMethod: nextMode !== "option1",
       }).unwrap();
       dispatch(pushToast({ tone: "success", title: "Environment updated" }));
     } catch {
@@ -224,7 +239,7 @@ export default function SystemSettingsPage() {
 
       <Card>
         <CardHeader title="Environment" subtitle="Global runtime & sandbox mode switches" />
-        <div className="grid grid-cols-1 divide-y divide-line-soft lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+        <div className="grid grid-cols-1 divide-y divide-line-soft lg:grid-cols-2 lg:divide-x lg:divide-y-0">
           {[
             {
               label: "Maintenance mode",
@@ -238,12 +253,6 @@ export default function SystemSettingsPage() {
               on: testMode,
               toggle: () => toggleEnv({ testMode: !testMode }),
             },
-            {
-              label: "Gateway All-Methods (Option 1)",
-              help: "Show & allow Option 1 (All Methods) in Docs, Postman, and API",
-              on: gatewayAllMethods,
-              toggle: () => toggleEnv({ gatewayAllMethods: !gatewayAllMethods }),
-            },
           ].map((row) => (
             <div key={row.label} className="flex items-center justify-between gap-4 px-5 py-4">
               <div>
@@ -253,6 +262,37 @@ export default function SystemSettingsPage() {
               <Switch checked={row.on} onChange={row.toggle} label={row.label} />
             </div>
           ))}
+        </div>
+        <div className="flex flex-col gap-3 border-t border-line-soft px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[13.5px] font-medium text-slate-900">Payment Gateway Options (Docs, Postman &amp; API)</p>
+            <p className="text-[12px] text-slate-500">
+              Choose whether Option 1 (All Methods), Option 2 (Direct Method), or both are enabled.
+            </p>
+          </div>
+          <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-sunken p-1">
+            {(
+              [
+                { id: "all", label: "All (1 & 2)" },
+                { id: "option1", label: "Option 1 only" },
+                { id: "option2", label: "Option 2 only" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => toggleEnv({ gatewayOptionMode: opt.id })}
+                className={cn(
+                  "cursor-pointer rounded-md px-3 py-1.5 text-[12px] font-semibold transition-all",
+                  gatewayOptionMode === opt.id
+                    ? "bg-white text-slate-900 shadow-card"
+                    : "text-slate-500 hover:text-slate-800"
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
       </Card>
 
