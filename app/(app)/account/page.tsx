@@ -554,7 +554,7 @@ export default function AccountPage() {
                     </div>
                   )}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Field label="Phone / WhatsApp" required>
+                    <Field label="Phone / Telegram" required>
                       <Input required value={kycPhone} onChange={(e) => setKycPhone(e.target.value)} placeholder="017XXXXXXXX" />
                     </Field>
                     <Field label="NID / Passport / Trade ID" required>

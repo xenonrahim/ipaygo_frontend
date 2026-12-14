@@ -213,7 +213,7 @@ export default function BrandSettingsPage() {
                   placeholder="support@example.com"
                 />
               </Field>
-              <Field label="Support phone / WhatsApp">
+              <Field label="Support phone / Telegram">
                 <Input
                   value={form.support_phone}
                   disabled={!canEdit}

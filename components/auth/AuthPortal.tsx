@@ -440,7 +440,7 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
                   <Field label="Full name" required>
                     <Input required value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="Your full name" />
                   </Field>
-                  <Field label="Phone / WhatsApp" required>
+                  <Field label="Phone / Telegram" required>
                     <Input required value={kycPhone} onChange={(e) => setKycPhone(e.target.value)} placeholder="017XXXXXXXX" />
                   </Field>
                 </div>

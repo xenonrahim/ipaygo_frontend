@@ -479,7 +479,7 @@ function ProfilePageInner() {
               <div className="space-y-4 p-4 sm:p-5">
                 {isAdmin ? (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <Field label="Phone / WhatsApp">
+                    <Field label="Phone / Telegram">
                       <Input value={effectivePhone} onChange={(e) => setKycPhoneDraft(e.target.value)} placeholder="017XXXXXXXX" />
                     </Field>
                     <Field label="NID / Passport / Trade ID">
@@ -492,7 +492,7 @@ function ProfilePageInner() {
                 ) : (
                   <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <div className="rounded-lg border border-line-soft bg-sunken/40 px-3.5 py-2.5">
-                      <dt className="text-[11px] text-slate-400">Phone / WhatsApp</dt>
+                      <dt className="text-[11px] text-slate-400">Phone / Telegram</dt>
                       <dd className="mt-0.5 text-[13px] font-medium text-slate-900">{account.kyc_phone || "—"}</dd>
                     </div>
                     <div className="rounded-lg border border-line-soft bg-sunken/40 px-3.5 py-2.5">
