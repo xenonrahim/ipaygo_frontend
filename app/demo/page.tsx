@@ -35,6 +35,7 @@ export default function DemoPaymentPage() {
     return () => clearTimeout(t);
   }, []);
   const [demoNote, setDemoNote] = useState("Public Demo Checkout");
+  const [demoRedirectUrl, setDemoRedirectUrl] = useState("/demo");
   const [demoErr, setDemoErr] = useState<string | null>(null);
   const [demoIframePath, setDemoIframePath] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -52,8 +53,8 @@ export default function DemoPaymentPage() {
     mfs_type: demoType,
     reference: demoReference.trim(),
     note: demoNote.trim() || "Public Demo Checkout",
-    redirect_url: "/demo",
-    success_url: "/demo",
+    redirect_url: demoRedirectUrl.trim() || "/demo",
+    success_url: demoRedirectUrl.trim() || "/demo",
     timeout_seconds: 600,
   };
   const requestJson = JSON.stringify(requestPayload, null, 2);
@@ -261,6 +262,14 @@ export default function DemoPaymentPage() {
                   value={demoNote}
                   onChange={(e) => setDemoNote(e.target.value)}
                   placeholder="Public Demo Checkout"
+                />
+              </Field>
+
+              <Field label="Redirect URL" hint="optional · where checkout returns after payment">
+                <Input
+                  value={demoRedirectUrl}
+                  onChange={(e) => setDemoRedirectUrl(e.target.value)}
+                  placeholder="/demo or https://yoursite.com/success"
                 />
               </Field>
 
