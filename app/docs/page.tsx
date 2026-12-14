@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useAppSelector } from "@/store/hooks";
+import { useGetPublicEnvironmentQuery } from "@/store/apiSlice";
 import { Icon, Logo } from "@/components/ui/Icons";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
@@ -478,18 +479,24 @@ const ERROR_CODES = [
 
 export default function PublicDevelopersPage() {
   const { token, hydrated } = useAppSelector((s) => s.auth);
+  const { data: envData } = useGetPublicEnvironmentQuery();
+  const allowAllMethods = envData?.environment?.gatewayAllMethods !== false;
   const [docMode, setDocMode] = useState<DocMode>("gateway");
   const [docEnv, setDocEnv] = useState<"live" | "sandbox">("live");
   const [docAction, setDocAction] = useState<DocAction>("hosted_initiate");
   const [docLang, setDocLang] = useState<DocLang>("curl");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const visibleEndpoints = ENDPOINTS.filter((e) => e.mode === docMode);
+  const visibleEndpoints = ENDPOINTS.filter(
+    (e) => e.mode === docMode && (allowAllMethods || e.id !== "hosted_initiate")
+  );
   const activeEp = visibleEndpoints.find((e) => e.id === docAction) ?? visibleEndpoints[0];
 
   const switchMode = (mode: DocMode, scrollToEndpoints = false) => {
     setDocMode(mode);
-    const first = ENDPOINTS.find((e) => e.mode === mode);
+    const first = ENDPOINTS.find(
+      (e) => e.mode === mode && (allowAllMethods || e.id !== "hosted_initiate")
+    );
     if (first) setDocAction(first.id);
     if (scrollToEndpoints && typeof document !== "undefined") {
       document.getElementById("endpoints")?.scrollIntoView({ behavior: "smooth", block: "start" });

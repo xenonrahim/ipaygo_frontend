@@ -7,6 +7,7 @@ import {
   useGetDeveloperConfigQuery,
   useGetDeveloperRateLimitsQuery,
   useGetMeQuery,
+  useGetPublicEnvironmentQuery,
   useGetSandboxTransactionsQuery,
   useSaveDeveloperConfigMutation,
   useTestWebhookMutation,
@@ -163,6 +164,8 @@ export default function DevelopersPage() {
 
   const { data: devData } = useGetDeveloperConfigQuery(undefined, { skip: !user });
   const { data: rlData } = useGetDeveloperRateLimitsQuery(undefined, { skip: !user });
+  const { data: envData } = useGetPublicEnvironmentQuery(undefined, { skip: !user });
+  const allowAllMethods = envData?.environment?.gatewayAllMethods !== false;
   const {
     data: sandboxTxnsData,
     isFetching: loadingSandboxTxns,
@@ -312,33 +315,37 @@ export default function DevelopersPage() {
         {
           name: "Payment Gateway",
           item: [
-            {
-              name: "Payment Gateway: Create (All Methods)",
-              event: savePaymentVarsEvent,
-              request: {
-                method: "POST",
-                header: [
-                  { key: "Content-Type", value: "application/json" },
-                  { key: "X-Public-Key", value: "{{publishable_key}}" },
-                  { key: "X-API-Key", value: "{{secret_key}}" },
-                ],
-                body: {
-                  mode: "raw",
-                  raw: JSON.stringify(
-                    {
-                      amount: 1100,
-                      reference: isSandbox ? "GW-SANDBOX-1001" : "GW-1001",
-                      note: isSandbox ? "Sandbox Gateway Order #1001" : "Gateway Order #1001",
+            ...(allowAllMethods
+              ? [
+                  {
+                    name: "Payment Gateway: Create (All Methods)",
+                    event: savePaymentVarsEvent,
+                    request: {
+                      method: "POST",
+                      header: [
+                        { key: "Content-Type", value: "application/json" },
+                        { key: "X-Public-Key", value: "{{publishable_key}}" },
+                        { key: "X-API-Key", value: "{{secret_key}}" },
+                      ],
+                      body: {
+                        mode: "raw",
+                        raw: JSON.stringify(
+                          {
+                            amount: 1100,
+                            reference: isSandbox ? "GW-SANDBOX-1001" : "GW-1001",
+                            note: isSandbox ? "Sandbox Gateway Order #1001" : "Gateway Order #1001",
+                          },
+                          null,
+                          2
+                        ),
+                      },
+                      url: "{{base_url}}/h2h/gateway/create",
+                      description:
+                        "Option 1 (All Methods): Returns payment_url (/pay/{token}). Opening the link shows all online methods (bKash/Nagad/Rocket) & types; clicking one assigns a number via round-robin.",
                     },
-                    null,
-                    2
-                  ),
-                },
-                url: "{{base_url}}/h2h/gateway/create",
-                description:
-                  "Option 1 (All Methods): Returns payment_url (/pay/{token}). Opening the link shows all online methods (bKash/Nagad/Rocket) & types; clicking one assigns a number via round-robin.",
-              },
-            },
+                  },
+                ]
+              : []),
             {
               name: "Payment Gateway: Create (Direct Method)",
               event: savePaymentVarsEvent,

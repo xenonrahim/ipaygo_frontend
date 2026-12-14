@@ -134,12 +134,14 @@ export default function SystemSettingsPage() {
 
   const maintenance = envData?.environment?.maintenance ?? false;
   const testMode = envData?.environment?.testMode ?? true;
+  const gatewayAllMethods = envData?.environment?.gatewayAllMethods ?? true;
 
-  const toggleEnv = async (patch: { maintenance?: boolean; testMode?: boolean }) => {
+  const toggleEnv = async (patch: { maintenance?: boolean; testMode?: boolean; gatewayAllMethods?: boolean }) => {
     try {
       await saveEnvironment({
         maintenance: patch.maintenance ?? maintenance,
         testMode: patch.testMode ?? testMode,
+        gatewayAllMethods: patch.gatewayAllMethods ?? gatewayAllMethods,
       }).unwrap();
       dispatch(pushToast({ tone: "success", title: "Environment updated" }));
     } catch {
@@ -222,7 +224,7 @@ export default function SystemSettingsPage() {
 
       <Card>
         <CardHeader title="Environment" subtitle="Global runtime & sandbox mode switches" />
-        <div className="grid grid-cols-1 divide-y divide-line-soft lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+        <div className="grid grid-cols-1 divide-y divide-line-soft lg:grid-cols-3 lg:divide-x lg:divide-y-0">
           {[
             {
               label: "Maintenance mode",
@@ -235,6 +237,12 @@ export default function SystemSettingsPage() {
               help: "Use registered MFS numbers & auto-verify test payments",
               on: testMode,
               toggle: () => toggleEnv({ testMode: !testMode }),
+            },
+            {
+              label: "Gateway All-Methods (Option 1)",
+              help: "Show & allow Option 1 (All Methods) in Docs, Postman, and API",
+              on: gatewayAllMethods,
+              toggle: () => toggleEnv({ gatewayAllMethods: !gatewayAllMethods }),
             },
           ].map((row) => (
             <div key={row.label} className="flex items-center justify-between gap-4 px-5 py-4">

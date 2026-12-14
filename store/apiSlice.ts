@@ -251,6 +251,7 @@ export interface GatewayRoutingConfig {
 export interface EnvironmentConfig {
   maintenance: boolean;
   testMode: boolean;
+  gatewayAllMethods?: boolean;
 }
 
 export interface PaymentSession {
@@ -1331,6 +1332,10 @@ export const apiSlice = createApi({
       query: () => "/api/system/payment-ips",
       providesTags: ["Settings", "Ledger"],
     }),
+    getPublicEnvironment: builder.query<{ environment: EnvironmentConfig }, void>({
+      query: () => "/api/environment",
+      providesTags: ["Settings"],
+    }),
     getEnvironment: builder.query<{ environment: EnvironmentConfig }, void>({
       query: () => "/api/system/environment",
       providesTags: ["Settings"],
@@ -1693,6 +1698,7 @@ export const {
   useGetRateLimitsQuery,
   useGetDeveloperRateLimitsQuery,
   useSaveRateLimitsMutation,
+  useGetPublicEnvironmentQuery,
   useGetEnvironmentQuery,
   useSaveEnvironmentMutation,
   useInitiatePaymentMutation,
