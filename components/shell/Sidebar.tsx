@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { useGetBrandSettingsQuery } from "@/store/apiSlice";
+import { useGetBrandSettingsQuery, useGetUsersQuery } from "@/store/apiSlice";
 import { toggleRail, toggleSidebar } from "@/store/uiSlice";
 import { logout } from "@/store/authSlice";
 import {
@@ -26,6 +26,7 @@ function NavLinkItem({
   rail,
   nested = false,
   disabled = false,
+  badgeCount = 0,
   onNavigate,
 }: {
   item: Omit<NavLeaf, "section">;
@@ -33,6 +34,7 @@ function NavLinkItem({
   rail: boolean;
   nested?: boolean;
   disabled?: boolean;
+  badgeCount?: number;
   onNavigate: () => void;
 }) {
   const Ico = Icon[item.icon];
@@ -96,11 +98,20 @@ function NavLinkItem({
       {!rail && (
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <span className="truncate">{item.label}</span>
-          {item.preview && (
+          {badgeCount > 0 ? (
             <span
-              title="Design preview — not wired to live data"
-              className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
-            />
+              title={`${badgeCount} pending`}
+              className="ml-auto inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-white"
+            >
+              {badgeCount > 99 ? "99+" : badgeCount}
+            </span>
+          ) : (
+            item.preview && (
+              <span
+                title="Design preview — not wired to live data"
+                className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+              />
+            )
           )}
         </span>
       )}
@@ -116,6 +127,7 @@ function NavDropdownGroup({
   onToggle,
   onOpenFlyout,
   flyoutOpen,
+  badgeCounts,
   onNavigate,
 }: {
   group: NavGroup;
@@ -125,11 +137,16 @@ function NavDropdownGroup({
   onToggle: () => void;
   onOpenFlyout: (e: React.MouseEvent<HTMLButtonElement>) => void;
   flyoutOpen: boolean;
+  badgeCounts?: Record<string, number>;
   onNavigate: () => void;
 }) {
   const Ico = Icon[group.icon];
   const hasActiveChild = group.children.some((c) => isHrefActive(pathname, c.href));
   const hasPreview = group.children.some((c) => c.preview);
+  const groupBadgeCount = group.children.reduce(
+    (sum, c) => sum + (badgeCounts?.[c.href] ?? 0),
+    0
+  );
 
   if (rail) {
     return (
@@ -188,7 +205,15 @@ function NavDropdownGroup({
           )}
         />
         <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
-        {!isOpen && hasPreview && (
+        {groupBadgeCount > 0 && (
+          <span
+            title={`${groupBadgeCount} pending`}
+            className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-white"
+          >
+            {groupBadgeCount > 99 ? "99+" : groupBadgeCount}
+          </span>
+        )}
+        {!isOpen && hasPreview && groupBadgeCount === 0 && (
           <span
             title="Contains design preview pages"
             className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
@@ -219,6 +244,7 @@ function NavDropdownGroup({
                   active={isHrefActive(pathname, child.href)}
                   rail={false}
                   nested
+                  badgeCount={badgeCounts?.[child.href] ?? 0}
                   onNavigate={onNavigate}
                 />
               </li>
@@ -241,6 +267,18 @@ export function Sidebar() {
   const rail = sidebarCollapsed;
   const { data: brandData } = useGetBrandSettingsQuery();
   const brand = brandData?.brand;
+  const canReadUsers =
+    Boolean(user) &&
+    (permissions.includes("users:read") || permissions.includes("agents:read"));
+  const { data: usersData } = useGetUsersQuery(undefined, {
+    skip: !canReadUsers,
+    pollingInterval: 8000,
+  });
+  const pendingAgentsCount = (usersData?.users ?? []).filter(
+    (u) => u.role === "agent" && u.kyc_status === "pending"
+  ).length;
+  const badgeCounts: Record<string, number> =
+    pendingAgentsCount > 0 ? { "/agents": pendingAgentsCount } : {};
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [flyout, setFlyout] = useState<{ group: NavGroup; top: number } | null>(null);
@@ -384,6 +422,7 @@ export function Sidebar() {
                             onToggle={() => toggleGroup(item.id, isOpen)}
                             onOpenFlyout={(e) => handleOpenFlyout(item, e)}
                             flyoutOpen={flyout?.group.id === item.id}
+                            badgeCounts={badgeCounts}
                             onNavigate={close}
                           />
                         </li>
@@ -396,6 +435,7 @@ export function Sidebar() {
                           active={isHrefActive(pathname, item.href)}
                           rail={rail}
                           disabled={kycLocked && !isAllowedWhileLocked(item.href)}
+                          badgeCount={badgeCounts[item.href] ?? 0}
                           onNavigate={close}
                         />
                       </li>
