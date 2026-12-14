@@ -17,6 +17,19 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async headers() {
+    return [
+      {
+        source: "/((?!_next/static|_next/image|favicon.ico|icon.svg).*)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-store, no-cache, must-revalidate, proxy-revalidate",
+          },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     const backendUrl =
       process.env.BACKEND_INTERNAL_URL?.replace(/\/$/, "") ||

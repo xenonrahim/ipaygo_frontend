@@ -613,6 +613,7 @@ export const API_BASE_URL = baseUrl;
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl,
+  cache: "no-store",
   prepareHeaders: (headers, { getState }) => {
     const token = (getState() as RootState).auth.token;
     if (token) {
@@ -638,6 +639,8 @@ const baseQueryWithAuth: BaseQueryFn<
 export const apiSlice = createApi({
   reducerPath: "api",
   baseQuery: baseQueryWithAuth,
+  refetchOnMountOrArgChange: true,
+  refetchOnFocus: true,
   tagTypes: ["Users", "Roles", "Me", "Ledger", "MFS", "MFSProviders", "Charges", "Settings", "Gateway", "Developer", "BrandSettings", "Notices", "UserNotifications", "SMTP"],
   endpoints: (builder) => ({
     getHealth: builder.query<{ status: string; database?: string }, void>({
