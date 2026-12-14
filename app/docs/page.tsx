@@ -818,42 +818,13 @@ Content-Type: application/json`}</pre>
 
             {/* 2. API Endpoints */}
             <section id="endpoints" className="scroll-mt-22 space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <h2 className="text-[18px] font-semibold text-slate-900">
-                    2. API Endpoints
-                  </h2>
-                  <p className="mt-1 text-[13.5px] text-slate-500">
-                    Select a category tab to inspect endpoints, parameters, and live/sandbox examples.
-                  </p>
-                </div>
-
-                {/* Top-Level Mode Tabs (mirrors Postman collection folders) */}
-                <div className="inline-flex flex-wrap rounded-xl border border-line bg-sunken/70 p-1">
-                  {(
-                    [
-                      { id: "account", label: "Account & Keys" },
-                      { id: "gateway", label: "Payment Gateway" },
-                      ...(allowH2H ? [{ id: "h2h" as const, label: "H2H Payments" }] : []),
-                      { id: "payouts", label: "Withdraw & Payouts" },
-                      { id: "transactions", label: "Transactions" },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => switchMode(tab.id)}
-                      className={cn(
-                        "cursor-pointer rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-all",
-                        effectiveMode === tab.id
-                          ? "bg-white text-brand-700 shadow-xs"
-                          : "text-slate-600 hover:text-slate-900"
-                      )}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+              <div>
+                <h2 className="text-[18px] font-semibold text-slate-900">
+                  2. API Endpoints
+                </h2>
+                <p className="mt-1 text-[13.5px] text-slate-500">
+                  Select a category from the sidebar to inspect endpoints, parameters, and live/sandbox examples.
+                </p>
               </div>
 
               {/* Endpoint Picker Tabs */}
