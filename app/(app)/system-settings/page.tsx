@@ -135,6 +135,7 @@ export default function SystemSettingsPage() {
   const maintenance = envData?.environment?.maintenance ?? false;
   const testMode = envData?.environment?.testMode ?? true;
   const h2hEnabled = envData?.environment?.h2hEnabled ?? true;
+  const senderNumberPopup = envData?.environment?.senderNumberPopup ?? true;
   const gatewayAllMethods = envData?.environment?.gatewayAllMethods ?? true;
   const gatewayDirectMethod = envData?.environment?.gatewayDirectMethod ?? true;
   const gatewayOptionMode =
@@ -149,6 +150,7 @@ export default function SystemSettingsPage() {
     maintenance?: boolean;
     testMode?: boolean;
     h2hEnabled?: boolean;
+    senderNumberPopup?: boolean;
     gatewayOptionMode?: "all" | "option1" | "option2";
   }) => {
     const nextMode = patch.gatewayOptionMode ?? gatewayOptionMode;
@@ -157,6 +159,7 @@ export default function SystemSettingsPage() {
         maintenance: patch.maintenance ?? maintenance,
         testMode: patch.testMode ?? testMode,
         h2hEnabled: patch.h2hEnabled ?? h2hEnabled,
+        senderNumberPopup: patch.senderNumberPopup ?? senderNumberPopup,
         gatewayOptionMode: nextMode,
         gatewayAllMethods: nextMode !== "option2",
         gatewayDirectMethod: nextMode !== "option1",
@@ -242,7 +245,7 @@ export default function SystemSettingsPage() {
 
       <Card>
         <CardHeader title="Environment" subtitle="Global runtime & sandbox mode switches" />
-        <div className="grid grid-cols-1 divide-y divide-line-soft lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+        <div className="grid grid-cols-1 divide-y divide-line-soft lg:grid-cols-2 lg:divide-x lg:divide-y-0">
           {[
             {
               label: "Maintenance mode",
@@ -261,6 +264,12 @@ export default function SystemSettingsPage() {
               help: "Show & allow H2H Payments in Docs, Postman, and API",
               on: h2hEnabled,
               toggle: () => toggleEnv({ h2hEnabled: !h2hEnabled }),
+            },
+            {
+              label: "Checkout Sender Number Popup",
+              help: "Ask customer for their sender number in a popup before paying",
+              on: senderNumberPopup,
+              toggle: () => toggleEnv({ senderNumberPopup: !senderNumberPopup }),
             },
           ].map((row) => (
             <div key={row.label} className="flex items-center justify-between gap-4 px-5 py-4">

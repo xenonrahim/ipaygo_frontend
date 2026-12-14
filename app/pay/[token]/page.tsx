@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { useGetBrandSettingsQuery } from "@/store/apiSlice";
+import { useGetBrandSettingsQuery, useGetPublicEnvironmentQuery } from "@/store/apiSlice";
 import { Icon, Logo } from "@/components/ui/Icons";
 import { Badge, Button, Card, Field, Input } from "@/components/ui/primitives";
 import { cn, mfsTypeLabel } from "@/lib/cn";
@@ -18,6 +18,7 @@ interface PaymentSession {
   method: string;
   mfs_type: string;
   mfs_number: string;
+  from_number?: string;
   note: string;
   redirect_url: string;
   success_url?: string;
@@ -70,10 +71,14 @@ function HostedCheckoutInner() {
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [trxId, setTrxId] = useState("");
+  const [senderNumber, setSenderNumber] = useState("");
+  const [senderDismissed, setSenderDismissed] = useState(false);
+  const [senderErr, setSenderErr] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const { data: brandData } = useGetBrandSettingsQuery();
+  const { data: envData } = useGetPublicEnvironmentQuery();
   // Brand settings come from a client-side cache the server render does not
   // have; using them only after mount keeps server and client HTML identical
   // (the mismatch raised a hydration error and the Next.js "Issue" badge).
@@ -420,7 +425,10 @@ function HostedCheckoutInner() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ trx_id: trxId.trim() }),
+          body: JSON.stringify({
+            trx_id: trxId.trim(),
+            ...(senderNumber.trim() ? { from_number: senderNumber.trim() } : {}),
+          }),
         }
       );
       const data = (await res.json()) as { session?: PaymentSession; error?: string };
@@ -452,8 +460,67 @@ function HostedCheckoutInner() {
       }
     : null;
 
+  const showSenderPopup =
+    mounted &&
+    session?.status === "initiated" &&
+    !senderDismissed &&
+    !session.from_number &&
+    envData?.environment?.senderNumberPopup !== false;
+
+  const handleConfirmSenderNumber = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = senderNumber.trim();
+    if (cleaned.length < 6) {
+      setSenderErr("Please enter your valid mobile number.");
+      return;
+    }
+    setSenderErr(null);
+    setSenderNumber(cleaned);
+    setSenderDismissed(true);
+  };
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-10">
+      {showSenderPopup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Enter your number"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-line bg-white p-5 shadow-pop">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+                <Icon.Card width={18} height={18} />
+              </span>
+              <div>
+                <h2 className="text-[15px] font-semibold text-slate-900">Enter your number</h2>
+                <p className="text-[12px] text-slate-500">
+                  Enter the {ch?.label || "MFS"} number you will pay from
+                </p>
+              </div>
+            </div>
+            <form onSubmit={handleConfirmSenderNumber} className="mt-4 space-y-3">
+              <Field label="Your mobile number" required>
+                <Input
+                  type="tel"
+                  value={senderNumber}
+                  onChange={(e) => setSenderNumber(e.target.value)}
+                  placeholder="01XXXXXXXXX"
+                  autoFocus
+                  className="font-mono text-[14px]"
+                />
+              </Field>
+              {senderErr && (
+                <p className="text-[12px] font-medium text-rose-600">{senderErr}</p>
+              )}
+              <Button type="submit" variant="primary" className="w-full">
+                Continue to Payment
+              </Button>
+            </form>
+          </div>
+        </div>
+      )}
       <div className="w-full max-w-[440px] space-y-4">
         {/* Brand Header */}
         <div className="flex items-center justify-between px-1">
