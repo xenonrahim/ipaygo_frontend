@@ -126,13 +126,13 @@ export const NAV: NavItem[] = [
   },
   {
     id: "platform-settings",
-    label: "Platform Settings",
+    label: "Settings",
     icon: "Settings",
     section: "Administration",
     children: [
       {
         href: "/gateway",
-        label: "Gateway & Aggregators",
+        label: "Aggregators",
         icon: "Plug",
         roles: ["admin"],
       },
@@ -164,7 +164,7 @@ export const NAV: NavItem[] = [
       },
       {
         href: "/smtp-settings",
-        label: "SMTP Configuration",
+        label: "SMTP",
         icon: "Mail",
         roles: ["admin"],
       },
