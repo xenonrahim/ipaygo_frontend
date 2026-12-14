@@ -220,15 +220,16 @@ export default function DevelopersPage() {
     dispatch(pushToast({ tone: "success", title: label }));
   };
 
-  const downloadPostman = () => {
-    const pubKey = visibleKeys.find((k) => k.keyType === "publishable")?.value ?? "";
-    const secKey = visibleKeys.find((k) => k.keyType === "secret")?.value ?? "";
-    const authKey = visibleKeys.find((k) => k.keyType === "authorized")?.value ?? "";
+  const downloadPostman = (targetMode: EnvMode = cfg.mode) => {
+    const modeKeys = cfg.keys.filter((k) => k.mode === targetMode);
+    const pubKey = modeKeys.find((k) => k.keyType === "publishable")?.value ?? "";
+    const secKey = modeKeys.find((k) => k.keyType === "secret")?.value ?? "";
+    const authKey = modeKeys.find((k) => k.keyType === "authorized")?.value ?? "";
     const livePubKey = cfg.keys.find((k) => k.mode === "live" && k.keyType === "publishable")?.value ?? "";
     const liveSecKey = cfg.keys.find((k) => k.mode === "live" && k.keyType === "secret")?.value ?? "";
     const sandboxPubKey = cfg.keys.find((k) => k.mode === "sandbox" && k.keyType === "publishable")?.value ?? "";
     const sandboxSecKey = cfg.keys.find((k) => k.mode === "sandbox" && k.keyType === "secret")?.value ?? "";
-    const isSandbox = cfg.mode === "sandbox";
+    const isSandbox = targetMode === "sandbox";
     const savePaymentVarsEvent = [
       {
         listen: "test",
@@ -261,8 +262,8 @@ export default function DevelopersPage() {
     const primaryWh = cfg.webhooks[0];
     const collection = {
       info: {
-        name: `New Gateway Merchant API (${cfg.mode.toUpperCase()})`,
-        description: `Postman v2.1 collection for Merchant ${user.public_id || `#${user.id}`} (${user.name}) in ${cfg.mode} mode. All H2H requests require BOTH X-Public-Key (pk_...) and X-API-Key (sk_...) from the same mode (${cfg.mode}).${isSandbox ? " Sandbox payments auto-complete with any dummy TrxID and move no real funds." : ""}`,
+        name: `New Gateway Merchant API (${targetMode.toUpperCase()})`,
+        description: `Postman v2.1 collection for Merchant ${user.public_id || `#${user.id}`} (${user.name}) in ${targetMode} mode. All H2H requests require BOTH X-Public-Key (pk_...) and X-API-Key (sk_...) from the same mode (${targetMode}).${isSandbox ? " Sandbox payments auto-complete with any dummy TrxID and move no real funds." : ""}`,
         schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
       },
       variable: [
@@ -547,10 +548,10 @@ export default function DevelopersPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `new-gateway-${cfg.mode}-postman-collection.json`;
+    a.download = `new-gateway-${targetMode}-postman-collection.json`;
     a.click();
     URL.revokeObjectURL(url);
-    dispatch(pushToast({ tone: "success", title: "Postman collection downloaded" }));
+    dispatch(pushToast({ tone: "success", title: `${targetMode === "live" ? "Live" : "Sandbox"} Postman collection downloaded` }));
   };
 
   const visibleKeys = cfg.keys.filter((k) => k.mode === cfg.mode);
@@ -779,9 +780,17 @@ export default function DevelopersPage() {
               size="sm"
               variant="secondary"
               icon={<Icon.Download width={14} height={14} />}
-              onClick={downloadPostman}
+              onClick={() => downloadPostman("live")}
             >
-              Download Postman ({cfg.mode === "live" ? "Live" : "Sandbox"})
+              Postman (Live)
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Icon.Download width={14} height={14} />}
+              onClick={() => downloadPostman("sandbox")}
+            >
+              Postman (Sandbox)
             </Button>
             <div className="flex items-center gap-1 rounded-lg border border-line bg-sunken p-1">
               {(
