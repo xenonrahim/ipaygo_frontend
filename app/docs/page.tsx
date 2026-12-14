@@ -124,7 +124,7 @@ const ENDPOINTS: EndpointDef[] = [
     mode: "gateway",
     method: "POST",
     path: "/api/h2h/gateway/create",
-    title: "Option 2 · Create (Direct Method)",
+    title: "Option 2 · Create Deposit",
     summary:
       "Pre-select method & mfs_type; a receiving number is assigned immediately via round-robin and payment_url opens directly on the Pay screen (supports Back to switch method, Cancel payment, and automatic redirect with status query params).",
     params: [
@@ -161,7 +161,7 @@ const ENDPOINTS: EndpointDef[] = [
     mode: "gateway",
     method: "GET",
     path: "/api/h2h/payments/{token}",
-    title: "Payment Gateway: Track Status",
+    title: "Deposit: Track Status",
     summary:
       "Track Payment Gateway status and details using payment token, order reference, or trx_id.",
     params: [],
@@ -478,6 +478,15 @@ const ERROR_CODES = [
   { code: "422", label: "Unprocessable", desc: "No online MFS SIM is ready for the requested channel, or insufficient available balance for withdrawal." },
 ];
 
+/** Endpoint groups, in the order they appear on the page and in the side menu. */
+const DOC_GROUPS: { id: DocMode; label: string }[] = [
+  { id: "account", label: "Account & Keys" },
+  { id: "gateway", label: "Create Deposit" },
+  { id: "h2h", label: "H2H Payments" },
+  { id: "payouts", label: "Withdraw & Payouts" },
+  { id: "transactions", label: "Transactions" },
+];
+
 export default function PublicDevelopersPage() {
   const { token, hydrated } = useAppSelector((s) => s.auth);
   const { brand, isLoading: brandLoading } = useBrand();
@@ -486,30 +495,20 @@ export default function PublicDevelopersPage() {
   const allowOption1 = optMode ? optMode !== "option2" : envData?.environment?.gatewayAllMethods !== false;
   const allowOption2 = optMode ? optMode !== "option1" : envData?.environment?.gatewayDirectMethod !== false;
   const allowH2H = envData?.environment?.h2hEnabled !== false;
-  const [docMode, setDocMode] = useState<DocMode>("gateway");
   const [docEnv, setDocEnv] = useState<"live" | "sandbox">("live");
-  const [docAction, setDocAction] = useState<DocAction>("hosted_initiate");
   const [docLang, setDocLang] = useState<DocLang>("curl");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const effectiveMode: DocMode = !allowH2H && docMode === "h2h" ? "gateway" : docMode;
   const isEndpointVisible = (e: EndpointDef) => {
     if (!allowOption1 && e.id === "hosted_initiate") return false;
     if (!allowOption2 && e.id === "gateway_direct") return false;
     if (!allowH2H && e.mode === "h2h") return false;
     return true;
   };
-  const visibleEndpoints = ENDPOINTS.filter((e) => e.mode === effectiveMode && isEndpointVisible(e));
-  const activeEp = visibleEndpoints.find((e) => e.id === docAction) ?? visibleEndpoints[0];
-
-  const switchMode = (mode: DocMode, scrollToEndpoints = false) => {
-    setDocMode(mode);
-    const first = ENDPOINTS.find((e) => e.mode === mode && isEndpointVisible(e));
-    if (first) setDocAction(first.id);
-    if (scrollToEndpoints && typeof document !== "undefined") {
-      document.getElementById("endpoints")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  };
+  const groups = DOC_GROUPS.map((group) => ({
+    ...group,
+    endpoints: ENDPOINTS.filter((e) => e.mode === group.id && isEndpointVisible(e)),
+  })).filter((group) => group.endpoints.length > 0);
   const baseUrl =
     process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "https://gateway.yourdomain.com";
 
@@ -519,16 +518,16 @@ export default function PublicDevelopersPage() {
   const secKeyExample =
     docEnv === "sandbox" ? "sk_test_your_secret_key" : "sk_live_your_secret_key";
 
-  const sampleResponse = (() => {
-    if (docEnv !== "sandbox") return activeEp.response;
-    const raw = activeEp.response as Record<string, unknown>;
+  const getSampleResponse = (ep: EndpointDef) => {
+    if (docEnv !== "sandbox") return ep.response;
+    const raw = ep.response as Record<string, unknown>;
     if (raw && typeof raw.payment === "object" && raw.payment !== null) {
       return {
         ...raw,
         payment: { ...(raw.payment as Record<string, unknown>), test_mode: true },
       };
     }
-    if (activeEp.id === "h2h_withdraw" && raw && typeof raw.transaction === "object" && raw.transaction !== null) {
+    if (ep.id === "h2h_withdraw" && raw && typeof raw.transaction === "object" && raw.transaction !== null) {
       return {
         ...raw,
         test_mode: true,
@@ -541,25 +540,25 @@ export default function PublicDevelopersPage() {
         },
       };
     }
-    return activeEp.response;
-  })();
+    return ep.response;
+  };
 
-  const snippet = (() => {
+  const getSnippet = (ep: EndpointDef) => {
     if (docLang === "curl") {
       const authLines = isH2H
         ? `  -H "X-Public-Key: ${pubKeyExample}" \\\n  -H "X-API-Key: ${secKeyExample}"`
         : `  -H "Authorization: Bearer ${secKeyExample}" \\\n  -H "X-Client-Key: ${pubKeyExample}"`;
-      if (activeEp.method === "GET") {
-        return `curl -X GET "${baseUrl}${activeEp.path}" \\\n${authLines}`;
+      if (ep.method === "GET") {
+        return `curl -X GET "${baseUrl}${ep.path}" \\\n${authLines}`;
       }
-      return `curl -X POST "${baseUrl}${activeEp.path}" \\\n${authLines} \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(activeEp.body, null, 2)}'`;
+      return `curl -X POST "${baseUrl}${ep.path}" \\\n${authLines} \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(ep.body, null, 2)}'`;
     }
     if (docLang === "node") {
       const authObj = isH2H
         ? `    "X-Public-Key": "${pubKeyExample}",\n    "X-API-Key": "${secKeyExample}",`
         : `    "Authorization": "Bearer ${secKeyExample}",\n    "X-Client-Key": "${pubKeyExample}",`;
-      if (activeEp.method === "GET") {
-        return `const res = await fetch("${baseUrl}${activeEp.path}", {
+      if (ep.method === "GET") {
+        return `const res = await fetch("${baseUrl}${ep.path}", {
   method: "GET",
   headers: {
 ${authObj}
@@ -567,21 +566,21 @@ ${authObj}
 });
 const data = await res.json();`;
       }
-      return `const res = await fetch("${baseUrl}${activeEp.path}", {
+      return `const res = await fetch("${baseUrl}${ep.path}", {
   method: "POST",
   headers: {
 ${authObj}
     "Content-Type": "application/json",
   },
-  body: JSON.stringify(${JSON.stringify(activeEp.body, null, 2)}),
+  body: JSON.stringify(${JSON.stringify(ep.body, null, 2)}),
 });
 const data = await res.json();`;
     }
     const phpAuth = isH2H
       ? `    "X-Public-Key: ${pubKeyExample}",\n    "X-API-Key: ${secKeyExample}",`
       : `    "Authorization: Bearer ${secKeyExample}",\n    "X-Client-Key: ${pubKeyExample}",`;
-    if (activeEp.method === "GET") {
-      return `$ch = curl_init("${baseUrl}${activeEp.path}");
+    if (ep.method === "GET") {
+      return `$ch = curl_init("${baseUrl}${ep.path}");
 curl_setopt_array($ch, [
   CURLOPT_RETURNTRANSFER => true,
   CURLOPT_HTTPHEADER => [
@@ -590,7 +589,7 @@ ${phpAuth}
 ]);
 $response = json_decode(curl_exec($ch), true);`;
     }
-    return `$ch = curl_init("${baseUrl}${activeEp.path}");
+    return `$ch = curl_init("${baseUrl}${ep.path}");
 curl_setopt_array($ch, [
   CURLOPT_POST => true,
   CURLOPT_RETURNTRANSFER => true,
@@ -598,10 +597,10 @@ curl_setopt_array($ch, [
 ${phpAuth}
     "Content-Type: application/json",
   ],
-  CURLOPT_POSTFIELDS => json_encode(${JSON.stringify(activeEp.body, null, 2)}),
+  CURLOPT_POSTFIELDS => json_encode(${JSON.stringify(ep.body, null, 2)}),
 ]);
 $response = json_decode(curl_exec($ch), true);`;
-  })();
+  };
 
   const copy = (id: string, text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -709,37 +708,21 @@ $response = json_decode(curl_exec($ch), true);`;
                   {[
                     { href: "#authentication", label: "1. Authentication" },
                     { href: "#endpoints", label: "2. API Endpoints" },
-                    { href: "#endpoints", label: "· Account & Keys", mode: "account" as const },
-                    { href: "#endpoints", label: "· Create Deposit", mode: "gateway" as const },
-                    ...(allowH2H
-                      ? [{ href: "#endpoints", label: "· H2H Payments", mode: "h2h" as const }]
-                      : []),
-                    { href: "#endpoints", label: "· Withdraw & Payouts", mode: "payouts" as const },
-                    { href: "#endpoints", label: "· Transactions", mode: "transactions" as const },
+                    ...groups.map((group) => ({
+                      href: `#endpoints-${group.id}`,
+                      label: `· ${group.label}`,
+                    })),
                     { href: "#webhooks", label: "3. Webhooks" },
                     { href: "#errors", label: "4. Status & Errors" },
-                  ].map((item) => {
-                    const activeSub = "mode" in item && item.mode && effectiveMode === item.mode;
-                    return (
-                      <a
-                        key={item.label}
-                        href={item.href}
-                        onClick={() => {
-                          if ("mode" in item && item.mode) {
-                            switchMode(item.mode);
-                          }
-                        }}
-                        className={cn(
-                          "rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors",
-                          activeSub
-                            ? "bg-brand-50 font-semibold text-brand-700"
-                            : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                        )}
-                      >
-                        {item.label}
-                      </a>
-                    );
-                  })}
+                  ].map((item) => (
+                    <a
+                      key={item.label}
+                      href={item.href}
+                      className="rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+                    >
+                      {item.label}
+                    </a>
+                  ))}
                 </nav>
               </Card>
 
@@ -818,189 +801,144 @@ Content-Type: application/json`}</pre>
 
             {/* 2. API Endpoints */}
             <section id="endpoints" className="scroll-mt-22 space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <h2 className="text-[18px] font-semibold text-slate-900">
-                    2. API Endpoints
-                  </h2>
-                  <p className="mt-1 text-[13.5px] text-slate-500">
-                    Select a category tab to inspect endpoints, parameters, and live/sandbox examples.
-                  </p>
-                </div>
-
-                {/* Top-Level Mode Tabs (mirrors Postman collection folders) */}
-                <div className="inline-flex flex-wrap rounded-xl border border-line bg-sunken/70 p-1">
-                  {(
-                    [
-                      { id: "account", label: "Account & Keys" },
-                      { id: "gateway", label: "Payment Gateway" },
-                      ...(allowH2H ? [{ id: "h2h" as const, label: "H2H Payments" }] : []),
-                      { id: "payouts", label: "Withdraw & Payouts" },
-                      { id: "transactions", label: "Transactions" },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => switchMode(tab.id)}
-                      className={cn(
-                        "cursor-pointer rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-all",
-                        effectiveMode === tab.id
-                          ? "bg-white text-brand-700 shadow-xs"
-                          : "text-slate-600 hover:text-slate-900"
-                      )}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+              <div>
+                <h2 className="text-[18px] font-semibold text-slate-900">2. API Endpoints</h2>
+                <p className="mt-1 text-[13.5px] text-slate-500">
+                  Every endpoint with its parameters and live/sandbox examples.
+                </p>
               </div>
 
-              {/* Endpoint Picker Tabs */}
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {visibleEndpoints.map((ep) => {
-                  const active = docAction === ep.id;
-                  return (
-                    <button
-                      key={ep.id}
-                      type="button"
-                      onClick={() => setDocAction(ep.id)}
-                      className={cn(
-                        "flex cursor-pointer flex-col gap-1 rounded-xl border p-3.5 text-left transition-all",
-                        active
-                          ? "border-brand-300 bg-brand-50/70 shadow-card"
-                          : "border-line bg-white hover:border-slate-300"
-                      )}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={cn(
-                            "rounded px-1.5 py-0.5 font-mono text-[10.5px] font-semibold",
-                            ep.method === "GET"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-brand-100 text-brand-800"
-                          )}
-                        >
-                          {ep.method}
-                        </span>
-                        <span className="text-[13px] font-semibold text-slate-900">
-                          {ep.title}
-                        </span>
-                      </div>
-                      <span className="truncate font-mono text-[11px] text-slate-500">
-                        {ep.path}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Active Endpoint Details */}
-              <Card className="overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft px-5 py-3.5">
-                  <div className="min-w-0">
-                    <h3 className="text-[14.5px] font-semibold text-slate-900">
-                      {activeEp.title}
-                    </h3>
-                    <p className="mt-0.5 text-[12.5px] text-slate-500">{activeEp.summary}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center gap-1 rounded-lg bg-sunken p-1">
-                      {(["curl", "node", "php"] as const).map((lang) => (
-                        <button
-                          key={lang}
-                          type="button"
-                          onClick={() => setDocLang(lang)}
-                          className={cn(
-                            "cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold uppercase transition-all",
-                            docLang === lang
-                              ? "bg-white text-slate-900 shadow-card"
-                              : "text-slate-500 hover:text-slate-800"
-                          )}
-                        >
-                          {lang}
-                        </button>
-                      ))}
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon={<Icon.Copy width={13} height={13} />}
-                      onClick={() => copy("snippet", snippet)}
-                    >
-                      {copiedId === "snippet" ? "Copied" : "Copy"}
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="space-y-5 p-5">
-                  <div className="h-scroll overflow-x-auto rounded-xl bg-slate-900 p-4 text-[12px] leading-relaxed text-slate-100">
-                    <pre className="font-mono whitespace-pre">{snippet}</pre>
-                  </div>
-
-                  {activeEp.params.length > 0 && (
-                    <div>
-                      <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">
-                        Request body parameters
-                      </p>
-                      <div className="h-scroll overflow-x-auto rounded-xl border border-line">
-                        <table className="w-full min-w-[520px] border-collapse text-left text-[12.5px]">
-                          <thead>
-                            <tr className="border-b border-line-soft bg-sunken/50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                              <th className="px-3.5 py-2">Field</th>
-                              <th className="px-3 py-2">Type</th>
-                              <th className="px-3 py-2">Required</th>
-                              <th className="px-3.5 py-2">Description</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-line-soft">
-                            {activeEp.params.map((p) => (
-                              <tr key={p.name}>
-                                <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">
-                                  {p.name}
-                                </td>
-                                <td className="px-3 py-2 font-mono text-slate-500">{p.type}</td>
-                                <td className="px-3 py-2">
-                                  {p.required ? (
-                                    <Badge className="bg-amber-50 text-amber-700 ring-amber-600/15">
-                                      Required
-                                    </Badge>
-                                  ) : (
-                                    <span className="text-[11.5px] text-slate-400">Optional</span>
-                                  )}
-                                </td>
-                                <td className="px-3.5 py-2 text-slate-600">{p.desc}</td>
-                              </tr>
+              {groups.map((group) => (
+                <div
+                  key={group.id}
+                  id={`endpoints-${group.id}`}
+                  className="scroll-mt-22 space-y-4 pt-4"
+                >
+                  <h3 className="text-[16px] font-semibold text-slate-900">{group.label}</h3>
+                  {group.endpoints.map((ep) => {
+                    const snippet = getSnippet(ep);
+                    const sampleResponse = getSampleResponse(ep);
+                    return (
+                    <Card key={ep.id} className="overflow-hidden">
+                      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 border-b border-line-soft px-5 py-3.5 md:flex-nowrap">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={cn(
+                                "rounded px-1.5 py-0.5 font-mono text-[10.5px] font-semibold",
+                                ep.method === "GET"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-brand-100 text-brand-800"
+                              )}
+                            >
+                              {ep.method}
+                            </span>
+                            <h4 className="text-[14.5px] font-semibold text-slate-900">{ep.title}</h4>
+                          </div>
+                          <p className="mt-1 break-all font-mono text-[11.5px] text-slate-500">{ep.path}</p>
+                          <p className="mt-0.5 text-[12.5px] text-slate-500">{ep.summary}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <div className="flex items-center gap-1 rounded-lg bg-sunken p-1">
+                            {(["curl", "node", "php"] as const).map((lang) => (
+                              <button
+                                key={lang}
+                                type="button"
+                                onClick={() => setDocLang(lang)}
+                                className={cn(
+                                  "cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold uppercase transition-all",
+                                  docLang === lang
+                                    ? "bg-white text-slate-900 shadow-card"
+                                    : "text-slate-500 hover:text-slate-800"
+                                )}
+                              >
+                                {lang}
+                              </button>
                             ))}
-                          </tbody>
-                        </table>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={<Icon.Copy width={13} height={13} />}
+                            onClick={() => copy(`${ep.id}-snippet`, snippet)}
+                          >
+                            {copiedId === `${ep.id}-snippet` ? "Copied" : "Copy"}
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  )}
 
-                  <div>
-                    <div className="mb-2 flex items-center justify-between">
-                      <p className="text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">
-                        Sample JSON response (200 OK)
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copy("resp", JSON.stringify(sampleResponse, null, 2))
-                        }
-                        className="cursor-pointer text-[11.5px] font-medium text-brand-600 hover:underline"
-                      >
-                        {copiedId === "resp" ? "Copied" : "Copy JSON"}
-                      </button>
-                    </div>
-                    <div className="h-scroll overflow-x-auto rounded-xl bg-slate-900 p-4 text-[12px] leading-relaxed text-emerald-300">
-                      <pre className="font-mono whitespace-pre">
-                        {JSON.stringify(sampleResponse, null, 2)}
-                      </pre>
-                    </div>
-                  </div>
+                      <div className="space-y-5 p-5">
+                        <div className="h-scroll overflow-x-auto rounded-xl bg-slate-900 p-4 text-[12px] leading-relaxed text-slate-100">
+                          <pre className="font-mono whitespace-pre">{snippet}</pre>
+                        </div>
+
+                        {ep.params.length > 0 && (
+                          <div>
+                            <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">
+                              Request body parameters
+                            </p>
+                            <div className="h-scroll overflow-x-auto rounded-xl border border-line">
+                              <table className="w-full min-w-[520px] border-collapse text-left text-[12.5px]">
+                                <thead>
+                                  <tr className="border-b border-line-soft bg-sunken/50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                    <th className="px-3.5 py-2">Field</th>
+                                    <th className="px-3 py-2">Type</th>
+                                    <th className="px-3 py-2">Required</th>
+                                    <th className="px-3.5 py-2">Description</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-line-soft">
+                                  {ep.params.map((p) => (
+                                    <tr key={p.name}>
+                                      <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">
+                                        {p.name}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono text-slate-500">{p.type}</td>
+                                      <td className="px-3 py-2">
+                                        {p.required ? (
+                                          <Badge className="bg-amber-50 text-amber-700 ring-amber-600/15">
+                                            Required
+                                          </Badge>
+                                        ) : (
+                                          <span className="text-[11.5px] text-slate-400">Optional</span>
+                                        )}
+                                      </td>
+                                      <td className="px-3.5 py-2 text-slate-600">{p.desc}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+
+                        <div>
+                          <div className="mb-2 flex items-center justify-between">
+                            <p className="text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">
+                              Sample JSON response (200 OK)
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copy(`${ep.id}-resp`, JSON.stringify(sampleResponse, null, 2))
+                              }
+                              className="cursor-pointer text-[11.5px] font-medium text-brand-600 hover:underline"
+                            >
+                              {copiedId === `${ep.id}-resp` ? "Copied" : "Copy JSON"}
+                            </button>
+                          </div>
+                          <div className="h-scroll overflow-x-auto rounded-xl bg-slate-900 p-4 text-[12px] leading-relaxed text-emerald-300">
+                            <pre className="font-mono whitespace-pre">
+                              {JSON.stringify(sampleResponse, null, 2)}
+                            </pre>
+                          </div>
+                        </div>
+                      </div>
+                    </Card>
+                    );
+                  })}
                 </div>
-              </Card>
+              ))}
             </section>
 
             {/* 3. Webhooks */}

@@ -3,8 +3,9 @@ import { Providers } from "@/components/Providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "New Gateway · Control Console",
-  description: "Role-based gateway administration console",
+  title: "New Gateway · Mobile Banking Payment Gateway",
+  description:
+    "Accept bKash, Nagad, and Rocket deposits and send mobile wallet payouts through one API.",
 };
 
 export const viewport: Viewport = {
