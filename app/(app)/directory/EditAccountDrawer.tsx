@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useAppDispatch } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
-import { useGetRolesQuery, useGetUsersQuery, useUpdateUserMutation } from "@/store/apiSlice";
+import { useGetRolesQuery, useGetUsersQuery, useSetUserPasswordMutation, useUpdateUserMutation } from "@/store/apiSlice";
 import type { User, UserRole } from "@/store/authSlice";
 import { Drawer } from "@/components/ui/Drawer";
 import { Button, Field, Input, Select, Switch } from "@/components/ui/primitives";
@@ -27,6 +27,7 @@ export function EditAccountDrawer({
   const isAdmin = currentUser.role === "admin";
 
   const [update, { isLoading }] = useUpdateUserMutation();
+  const [setUserPassword, { isLoading: savingPwd }] = useSetUserPasswordMutation();
   const { data: partnersData } = useGetUsersQuery({ role: "partner" }, { skip: !isAdmin });
   const { data: rolesData } = useGetRolesQuery(undefined, { skip: !isAdmin });
   const partners = partnersData?.users ?? [];
@@ -38,6 +39,8 @@ export function EditAccountDrawer({
   const [role, setRole] = useState<UserRole>("merchant");
   const [partnerId, setPartnerId] = useState("");
   const [active, setActive] = useState(true);
+  const [newPassword, setNewPassword] = useState("");
+  const [showPwd, setShowPwd] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [wasOpen, setWasOpen] = useState(open);
@@ -48,6 +51,8 @@ export function EditAccountDrawer({
       setRole(account.role);
       setPartnerId(account.partner_id ? String(account.partner_id) : "");
       setActive(account.is_active);
+      setNewPassword("");
+      setShowPwd(false);
       setError(null);
     }
   }
@@ -63,6 +68,10 @@ export function EditAccountDrawer({
       setError("Name cannot be empty.");
       return;
     }
+    if (isAdmin && newPassword && newPassword.length < 6) {
+      setError("New password must be at least 6 characters.");
+      return;
+    }
     try {
       await update({
         id: account.id,
@@ -70,6 +79,9 @@ export function EditAccountDrawer({
         ...(isAdmin ? { role, partner_id: needsPartner && partnerId ? Number(partnerId) : null } : {}),
         ...(isSelf ? {} : { is_active: active }),
       }).unwrap();
+      if (isAdmin && newPassword) {
+        await setUserPassword({ id: account.id, password: newPassword }).unwrap();
+      }
       dispatch(pushToast({ tone: "success", title: "Account updated", body: `${name.trim()} saved.` }));
       dispatch(notify({ tone: "success", title: `${name.trim()} updated`, body: "Profile changes were saved." }));
       onClose();
@@ -128,6 +140,26 @@ export function EditAccountDrawer({
           </Field>
         )}
 
+        {isAdmin && (
+          <Field label="New password" hint="optional · leave blank to keep current">
+            <div className="relative">
+              <Input
+                type={showPwd ? "text" : "password"}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Min 6 characters"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPwd((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-[11.5px] font-medium text-slate-500 hover:text-slate-700"
+              >
+                {showPwd ? "Hide" : "Show"}
+              </button>
+            </div>
+          </Field>
+        )}
+
         {!isSelf && (
           <div className="flex items-center justify-between rounded-xl border border-line p-3.5">
             <div>
@@ -145,7 +177,7 @@ export function EditAccountDrawer({
           </div>
         )}
 
-        <Button type="submit" variant="primary" loading={isLoading} className="w-full">
+        <Button type="submit" variant="primary" loading={isLoading || savingPwd} className="w-full">
           Save changes
         </Button>
       </form>
