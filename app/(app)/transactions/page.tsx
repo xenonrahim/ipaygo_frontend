@@ -596,9 +596,9 @@ export default function TransactionsPage() {
             }
           />
         ) : (
-          <div className="h-scroll overflow-x-auto">
+          <div className="h-scroll max-h-[calc(100vh-290px)] min-h-[280px] overflow-auto">
             <table className="w-full min-w-[960px] border-collapse text-left">
-              <thead className="bg-slate-50/95 backdrop-blur">
+              <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur">
                 <tr className="border-b border-line-soft text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
                   <th className="px-4 py-3">Reference</th>
                   <th className="px-3 py-3">Account</th>

@@ -111,23 +111,23 @@ body {
 /* Sleek horizontal scroll line for tables & tab strips */
 .h-scroll {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 #f1f4fa;
+  scrollbar-color: #94a3b8 #e2e8f0;
 }
 .h-scroll::-webkit-scrollbar {
-  height: 7px;
-  width: 7px;
+  height: 9px;
+  width: 9px;
 }
 .h-scroll::-webkit-scrollbar-track {
-  background: #f1f4fa;
+  background: #e2e8f0;
   border-radius: 999px;
 }
 .h-scroll::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border: 1.5px solid #f1f4fa;
+  background: #94a3b8;
+  border: 1.5px solid #e2e8f0;
   border-radius: 999px;
 }
 .h-scroll::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #64748b;
 }
 
 /* Skeleton shimmer */
