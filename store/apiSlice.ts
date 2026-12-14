@@ -256,6 +256,7 @@ export interface EnvironmentConfig {
   gatewayAllMethods?: boolean;
   gatewayDirectMethod?: boolean;
   gatewayOptionMode?: GatewayOptionMode;
+  h2hEnabled?: boolean;
 }
 
 export interface PaymentSession {

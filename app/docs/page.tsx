@@ -483,18 +483,21 @@ export default function PublicDevelopersPage() {
   const optMode = envData?.environment?.gatewayOptionMode;
   const allowOption1 = optMode ? optMode !== "option2" : envData?.environment?.gatewayAllMethods !== false;
   const allowOption2 = optMode ? optMode !== "option1" : envData?.environment?.gatewayDirectMethod !== false;
+  const allowH2H = envData?.environment?.h2hEnabled !== false;
   const [docMode, setDocMode] = useState<DocMode>("gateway");
   const [docEnv, setDocEnv] = useState<"live" | "sandbox">("live");
   const [docAction, setDocAction] = useState<DocAction>("hosted_initiate");
   const [docLang, setDocLang] = useState<DocLang>("curl");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const effectiveMode: DocMode = !allowH2H && docMode === "h2h" ? "gateway" : docMode;
   const isEndpointVisible = (e: EndpointDef) => {
     if (!allowOption1 && e.id === "hosted_initiate") return false;
     if (!allowOption2 && e.id === "gateway_direct") return false;
+    if (!allowH2H && e.mode === "h2h") return false;
     return true;
   };
-  const visibleEndpoints = ENDPOINTS.filter((e) => e.mode === docMode && isEndpointVisible(e));
+  const visibleEndpoints = ENDPOINTS.filter((e) => e.mode === effectiveMode && isEndpointVisible(e));
   const activeEp = visibleEndpoints.find((e) => e.id === docAction) ?? visibleEndpoints[0];
 
   const switchMode = (mode: DocMode, scrollToEndpoints = false) => {
@@ -896,7 +899,7 @@ Content-Type: application/json`}</pre>
                     [
                       { id: "account", label: "Account & Keys" },
                       { id: "gateway", label: "Payment Gateway" },
-                      { id: "h2h", label: "H2H Payments" },
+                      ...(allowH2H ? [{ id: "h2h" as const, label: "H2H Payments" }] : []),
                       { id: "payouts", label: "Withdraw & Payouts" },
                       { id: "transactions", label: "Transactions" },
                     ] as const
@@ -907,7 +910,7 @@ Content-Type: application/json`}</pre>
                       onClick={() => switchMode(tab.id)}
                       className={cn(
                         "cursor-pointer rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-all",
-                        docMode === tab.id
+                        effectiveMode === tab.id
                           ? "bg-white text-brand-700 shadow-xs"
                           : "text-slate-600 hover:text-slate-900"
                       )}

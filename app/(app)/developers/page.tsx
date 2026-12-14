@@ -168,6 +168,7 @@ export default function DevelopersPage() {
   const optMode = envData?.environment?.gatewayOptionMode;
   const allowOption1 = optMode ? optMode !== "option2" : envData?.environment?.gatewayAllMethods !== false;
   const allowOption2 = optMode ? optMode !== "option1" : envData?.environment?.gatewayDirectMethod !== false;
+  const allowH2H = envData?.environment?.h2hEnabled !== false;
   const {
     data: sandboxTxnsData,
     isFetching: loadingSandboxTxns,
@@ -395,90 +396,94 @@ export default function DevelopersPage() {
             },
           ],
         },
-        {
-          name: "Host-to-Host (H2H) Payments",
-          item: [
-            {
-              name: "H2H: List Online Methods & Numbers",
-              request: {
-                method: "GET",
-                header: [
-                  { key: "X-Public-Key", value: "{{publishable_key}}" },
-                  { key: "X-API-Key", value: "{{secret_key}}" },
-                ],
-                url: "{{base_url}}/h2h/methods",
-              },
-            },
-            {
-              name: "H2H: Initiate Payment",
-              event: savePaymentVarsEvent,
-              request: {
-                method: "POST",
-                header: [
-                  { key: "Content-Type", value: "application/json" },
-                  { key: "X-Public-Key", value: "{{publishable_key}}" },
-                  { key: "X-API-Key", value: "{{secret_key}}" },
-                ],
-                body: {
-                  mode: "raw",
-                  raw: JSON.stringify(
-                    {
-                      amount: 1100,
-                      method: "bkash",
-                      mfs_type: "agent",
-                      from_number: "01711111111",
-                      trx_id: isSandbox ? "TRXTEST123456" : "TRX987654321",
-                      reference: isSandbox ? "ORDER-SANDBOX-1001" : "ORDER-1001",
-                      note: isSandbox ? "Sandbox Order #1001" : "Order #1001",
+        ...(allowH2H
+          ? [
+              {
+                name: "Host-to-Host (H2H) Payments",
+                item: [
+                  {
+                    name: "H2H: List Online Methods & Numbers",
+                    request: {
+                      method: "GET",
+                      header: [
+                        { key: "X-Public-Key", value: "{{publishable_key}}" },
+                        { key: "X-API-Key", value: "{{secret_key}}" },
+                      ],
+                      url: "{{base_url}}/h2h/methods",
                     },
-                    null,
-                    2
-                  ),
-                },
-                url: "{{base_url}}/h2h/payments/initiate",
-              },
-            },
-            {
-              name: "H2H: Update Payment",
-              request: {
-                method: "POST",
-                header: [
-                  { key: "Content-Type", value: "application/json" },
-                  { key: "X-Public-Key", value: "{{publishable_key}}" },
-                  { key: "X-API-Key", value: "{{secret_key}}" },
-                ],
-                body: {
-                  mode: "raw",
-                  raw: JSON.stringify(
-                    {
-                      token: "{{payment_token}}",
-                      trx_id: isSandbox ? "TRXTEST123456" : "TRX987654321",
-                      amount: 1100,
-                      from_number: "01711111111",
+                  },
+                  {
+                    name: "H2H: Initiate Payment",
+                    event: savePaymentVarsEvent,
+                    request: {
+                      method: "POST",
+                      header: [
+                        { key: "Content-Type", value: "application/json" },
+                        { key: "X-Public-Key", value: "{{publishable_key}}" },
+                        { key: "X-API-Key", value: "{{secret_key}}" },
+                      ],
+                      body: {
+                        mode: "raw",
+                        raw: JSON.stringify(
+                          {
+                            amount: 1100,
+                            method: "bkash",
+                            mfs_type: "agent",
+                            from_number: "01711111111",
+                            trx_id: isSandbox ? "TRXTEST123456" : "TRX987654321",
+                            reference: isSandbox ? "ORDER-SANDBOX-1001" : "ORDER-1001",
+                            note: isSandbox ? "Sandbox Order #1001" : "Order #1001",
+                          },
+                          null,
+                          2
+                        ),
+                      },
+                      url: "{{base_url}}/h2h/payments/initiate",
                     },
-                    null,
-                    2
-                  ),
-                },
-                url: "{{base_url}}/h2h/payments/update",
-                description:
-                  "Update trx_id, amount, and/or from_number on a non-completed payment session and re-run verification.",
-              },
-            },
-            {
-              name: "H2H: Check Payment Status",
-              request: {
-                method: "GET",
-                header: [
-                  { key: "X-Public-Key", value: "{{publishable_key}}" },
-                  { key: "X-API-Key", value: "{{secret_key}}" },
+                  },
+                  {
+                    name: "H2H: Update Payment",
+                    request: {
+                      method: "POST",
+                      header: [
+                        { key: "Content-Type", value: "application/json" },
+                        { key: "X-Public-Key", value: "{{publishable_key}}" },
+                        { key: "X-API-Key", value: "{{secret_key}}" },
+                      ],
+                      body: {
+                        mode: "raw",
+                        raw: JSON.stringify(
+                          {
+                            token: "{{payment_token}}",
+                            trx_id: isSandbox ? "TRXTEST123456" : "TRX987654321",
+                            amount: 1100,
+                            from_number: "01711111111",
+                          },
+                          null,
+                          2
+                        ),
+                      },
+                      url: "{{base_url}}/h2h/payments/update",
+                      description:
+                        "Update trx_id, amount, and/or from_number on a non-completed payment session and re-run verification.",
+                    },
+                  },
+                  {
+                    name: "H2H: Check Payment Status",
+                    request: {
+                      method: "GET",
+                      header: [
+                        { key: "X-Public-Key", value: "{{publishable_key}}" },
+                        { key: "X-API-Key", value: "{{secret_key}}" },
+                      ],
+                      url: "{{base_url}}/h2h/payments/{{payment_token}}",
+                      description: "Trace payment status using payment token, order reference, or trx_id.",
+                    },
+                  },
                 ],
-                url: "{{base_url}}/h2h/payments/{{payment_token}}",
-                description: "Trace payment status using payment token, order reference, or trx_id.",
               },
-            },
-          ],
-        },
+            ]
+          : []),
         {
           name: "Withdraw & Payouts",
           item: [
