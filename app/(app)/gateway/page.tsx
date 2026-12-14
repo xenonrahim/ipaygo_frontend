@@ -382,6 +382,10 @@ export default function GatewayPage() {
       setFormErr("Enter a valid Base API URL (http:// or https://).");
       return;
     }
+    if (!memberId.trim()) {
+      setFormErr("Member ID is required.");
+      return;
+    }
     if (!apiKey.trim()) {
       setFormErr("API Key / Client ID is required.");
       return;

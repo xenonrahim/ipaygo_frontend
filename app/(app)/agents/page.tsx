@@ -568,7 +568,7 @@ export default function AgentsPage() {
                                 Panel #{a.upstream_member_id}
                               </span>
                             )
-                          ) : canUpdateUsers ? (
+                          ) : canUpdateUsers && (a.kyc_status ?? "verified") === "verified" ? (
                             <button
                               type="button"
                               onClick={() => handleSyncUpstream(a)}
