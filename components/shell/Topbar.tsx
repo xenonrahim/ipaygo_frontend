@@ -65,10 +65,18 @@ function UserMenu() {
             </div>
           </div>
 
-          <div className="px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 px-4 py-2.5">
             <Badge className={rs.badge} dot={rs.dot}>
               {rs.label}
             </Badge>
+            {user.upstream_member_id && (
+              <span
+                title="Upstream Panel ID"
+                className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-200"
+              >
+                Panel #{user.upstream_member_id}
+              </span>
+            )}
           </div>
 
           <div className="border-t border-line-soft p-1.5">
