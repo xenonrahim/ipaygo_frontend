@@ -710,7 +710,7 @@ $response = json_decode(curl_exec($ch), true);`;
                     { href: "#authentication", label: "1. Authentication" },
                     { href: "#endpoints", label: "2. API Endpoints" },
                     { href: "#endpoints", label: "· Account & Keys", mode: "account" as const },
-                    { href: "#endpoints", label: "· Payment Gateway", mode: "gateway" as const },
+                    { href: "#endpoints", label: "· Create Deposit", mode: "gateway" as const },
                     ...(allowH2H
                       ? [{ href: "#endpoints", label: "· H2H Payments", mode: "h2h" as const }]
                       : []),
