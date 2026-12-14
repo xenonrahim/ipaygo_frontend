@@ -100,8 +100,14 @@ export default function TransactionsPage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [cacheReady, setCacheReady] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query.trim()), 300);
+    return () => clearTimeout(t);
+  }, [query]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -161,7 +167,10 @@ export default function TransactionsPage() {
   }, [cacheReady, statusF, kind, txnType, roleF, methodF, accountF, dateFrom, dateTo, query]);
 
   const { data, isLoading, refetch } = useGetTransactionsQuery(
-    { limit: 500 },
+    {
+      limit: 200,
+      ...(debouncedQuery ? { search: debouncedQuery } : {}),
+    },
     { skip: !canRead }
   );
 
