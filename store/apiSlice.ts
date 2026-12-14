@@ -496,6 +496,7 @@ export interface BalanceTransaction {
   mfs_number?: string;
   mfs_provider?: string;
   mfs_type?: string;
+  from_number?: string;
   trx_id?: string;
   charge_amount?: number;
   commission_amount?: number;

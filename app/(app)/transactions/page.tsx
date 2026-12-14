@@ -650,10 +650,20 @@ export default function TransactionsPage() {
                             </span>
                           )}
                         </div>
-                        {t.trx_id && (
-                          <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-brand-50/70 px-1.5 py-0.5 text-[11px] ring-1 ring-inset ring-brand-600/15">
-                            <span className="font-medium text-brand-700">TrxID</span>
-                            <span className="font-mono font-semibold text-slate-900">{t.trx_id}</span>
+                        {(t.trx_id || t.from_number) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            {t.trx_id && (
+                              <div className="inline-flex items-center gap-1 rounded-md bg-brand-50/70 px-1.5 py-0.5 text-[11px] ring-1 ring-inset ring-brand-600/15">
+                                <span className="font-medium text-brand-700">TrxID</span>
+                                <span className="font-mono font-semibold text-slate-900">{t.trx_id}</span>
+                              </div>
+                            )}
+                            {t.from_number && (
+                              <div className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] ring-1 ring-inset ring-slate-200">
+                                <span className="font-medium text-slate-600">From</span>
+                                <span className="font-mono font-semibold text-slate-900">{t.from_number}</span>
+                              </div>
+                            )}
                           </div>
                         )}
                       </td>

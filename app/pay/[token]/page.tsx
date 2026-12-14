@@ -477,6 +477,11 @@ function HostedCheckoutInner() {
     setSenderErr(null);
     setSenderNumber(cleaned);
     setSenderDismissed(true);
+    void fetch(`${apiBase}/api/payments/session/${encodeURIComponent(token)}/sender`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ from_number: cleaned }),
+    }).catch(() => {});
   };
 
   return (
