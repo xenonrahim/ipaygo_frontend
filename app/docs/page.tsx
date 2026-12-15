@@ -317,11 +317,11 @@ const ENDPOINTS: EndpointDef[] = [
     path: "/api/h2h/withdrawals",
     title: "Withdraw: Request Payout",
     summary:
-      "Request an MFS payout (Personal = Send Money, Agent = Cash In). In live mode, runs auto-payout & verification; in sandbox mode, simulates a completed payout from your Sandbox Wallet.",
+      "Request an MFS payout (Personal receiver = Send Money / Cash In, Agent receiver = Cash Out from a Personal SIM). In live mode, runs auto-payout & verification; in sandbox mode, simulates a completed payout from your Sandbox Wallet.",
     params: [
       { name: "amount", type: "number", required: true, desc: "Whole number payout amount in BDT." },
       { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
-      { name: "mfs_type", type: "string", required: false, desc: "Receiver type: personal (default) or agent." },
+      { name: "mfs_type", type: "string", required: true, desc: "Receiver type: personal (Send Money / Cash In) or agent (Cash Out from Personal SIM)." },
       { name: "mfs_number", type: "string", required: true, desc: "Receiver mobile money number." },
       { name: "reference", type: "string", required: false, desc: "Your unique payout reference ID (server also generates a token)." },
       { name: "note", type: "string", required: false, desc: "Internal payout note." },
