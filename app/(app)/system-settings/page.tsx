@@ -80,6 +80,9 @@ export default function SystemSettingsPage() {
   const [smtpOverride, setSmtpOverride] = useState<SMTPConfig | null>(null);
   const [showSmtpPassword, setShowSmtpPassword] = useState(false);
   const [testEmail, setTestEmail] = useState("");
+  const [activeTab, setActiveTab] = useState<"general" | "trx_rules">("general");
+  const [trxDelayDraft, setTrxDelayDraft] = useState<string | null>(null);
+  const [savingTrxRules, setSavingTrxRules] = useState(false);
   const smtp = useMemo(
     () => smtpOverride ?? smtpData?.smtp ?? DEFAULT_SMTP,
     [smtpOverride, smtpData]
@@ -243,6 +246,119 @@ export default function SystemSettingsPage() {
         icon={<Icon.Settings width={20} height={20} />}
       />
 
+      <div className="mb-5 flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface p-1.5 w-fit">
+        {[
+          { key: "general" as const, label: "General & Security" },
+          { key: "trx_rules" as const, label: "TrxID & Verification" },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setActiveTab(tab.key)}
+            className={cn(
+              "cursor-pointer rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition-colors",
+              activeTab === tab.key
+                ? "bg-brand-600 text-white shadow-xs"
+                : "text-slate-600 hover:bg-sunken hover:text-slate-900"
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "trx_rules" ? (
+        <div className="space-y-5">
+          <Card>
+            <CardHeader
+              title="Admin TrxID Edit Rules"
+              subtitle="Control whether admins can edit TrxID on rejected or delayed processing transactions."
+            />
+            <div className="divide-y divide-line-soft">
+              <div className="flex items-center justify-between gap-4 px-5 py-4">
+                <div>
+                  <p className="text-[13.5px] font-semibold text-slate-900">
+                    Allow Admin TrxID Edit
+                  </p>
+                  <p className="mt-0.5 text-[12px] text-slate-500">
+                    When enabled, admins can edit the TrxID for Rejected transactions immediately, and for Processing transactions after the delay below.
+                  </p>
+                </div>
+                <Switch
+                  checked={envData?.environment?.trxEditEnabled ?? true}
+                  label="Toggle Admin TrxID Edit"
+                  onChange={async () => {
+                    const current = envData?.environment ?? { maintenance: false, testMode: true };
+                    const next = !(current.trxEditEnabled ?? true);
+                    await saveEnvironment({ ...current, trxEditEnabled: next }).unwrap();
+                    dispatch(
+                      pushToast({
+                        tone: "info",
+                        title: `Admin TrxID edit ${next ? "enabled" : "disabled"}`,
+                      })
+                    );
+                  }}
+                />
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const current = envData?.environment ?? { maintenance: false, testMode: true };
+                  const rawVal = trxDelayDraft ?? String(current.trxEditDelayMinutes ?? 10);
+                  const mins = Math.max(0, Math.floor(Number(rawVal) || 0));
+                  setSavingTrxRules(true);
+                  try {
+                    await saveEnvironment({
+                      ...current,
+                      trxEditDelayMinutes: mins,
+                    }).unwrap();
+                    setTrxDelayDraft(null);
+                    dispatch(
+                      pushToast({
+                        tone: "success",
+                        title: "TrxID edit delay saved",
+                        body: `Processing transactions become editable after ${mins} minute(s).`,
+                      })
+                    );
+                  } catch {
+                    dispatch(pushToast({ tone: "danger", title: "Failed to save TrxID settings" }));
+                  } finally {
+                    setSavingTrxRules(false);
+                  }
+                }}
+                className="flex flex-wrap items-end justify-between gap-4 px-5 py-4"
+              >
+                <div className="max-w-md flex-1">
+                  <Field
+                    label="Processing Delay (Minutes)"
+                    hint="Default: 10 minutes (0 = editable immediately)"
+                  >
+                    <Input
+                      type="number"
+                      min={0}
+                      max={1440}
+                      value={
+                        trxDelayDraft ??
+                        String(envData?.environment?.trxEditDelayMinutes ?? 10)
+                      }
+                      onChange={(e) => setTrxDelayDraft(e.target.value)}
+                      className="w-40 font-mono"
+                    />
+                  </Field>
+                  <p className="mt-1.5 text-[12px] text-slate-500">
+                    Rejected transactions are always editable when the switch above is ON. Processing transactions become editable once this many minutes have passed since creation.
+                  </p>
+                </div>
+                <Button type="submit" variant="primary" loading={savingTrxRules}>
+                  Save TrxID Rules
+                </Button>
+              </form>
+            </div>
+          </Card>
+        </div>
+      ) : (
+      <>
       <Card>
         <CardHeader title="Environment" subtitle="Global runtime & sandbox mode switches" />
         <div className="grid grid-cols-1 divide-y divide-line-soft lg:grid-cols-2 lg:divide-x lg:divide-y-0">
@@ -828,6 +944,8 @@ export default function SystemSettingsPage() {
           </div>
         </Card>
       </div>
+      </>
+      )}
     </>
   );
 }

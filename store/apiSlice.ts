@@ -259,6 +259,8 @@ export interface EnvironmentConfig {
   gatewayOptionMode?: GatewayOptionMode;
   h2hEnabled?: boolean;
   senderNumberPopup?: boolean;
+  trxEditEnabled?: boolean;
+  trxEditDelayMinutes?: number;
 }
 
 export interface PaymentSession {
@@ -940,6 +942,17 @@ export const apiSlice = createApi({
         url: `/api/transactions/${id}/reject`,
         method: "POST",
         body: { reason },
+      }),
+      invalidatesTags: ["Users", "Ledger"],
+    }),
+    updateTransactionTrxId: builder.mutation<
+      { ok: boolean; trx_id: string; status: string },
+      { id: number; trx_id: string }
+    >({
+      query: ({ id, trx_id }) => ({
+        url: `/api/transactions/${id}/trx-id`,
+        method: "PATCH",
+        body: { trx_id },
       }),
       invalidatesTags: ["Users", "Ledger"],
     }),
@@ -1686,6 +1699,7 @@ export const {
   useCancelTransactionMutation,
   useApproveTransactionMutation,
   useRejectTransactionMutation,
+  useUpdateTransactionTrxIdMutation,
   useReverseTransactionMutation,
   useImpersonateMutation,
   useGetRolesQuery,

@@ -6,12 +6,14 @@ import { notify, pushToast } from "@/store/uiSlice";
 import {
   useApproveTransactionMutation,
   useDeleteDraftMutation,
+  useGetEnvironmentQuery,
   useGetTransactionsQuery,
   useGetUserQuery,
   useRejectTransactionMutation,
   useReverseTransactionMutation,
   useSubmitDraftMutation,
   useUpdateDraftMutation,
+  useUpdateTransactionTrxIdMutation,
   type BalanceTransaction,
   type TxnKind,
   type TxnStatus,
@@ -237,6 +239,11 @@ export default function TransactionsPage() {
   const [approveNote, setApproveNote] = useState("");
   const [rejectTarget, setRejectTarget] = useState<BalanceTransaction | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [editTrxTarget, setEditTrxTarget] = useState<BalanceTransaction | null>(null);
+  const [editTrxValue, setEditTrxValue] = useState("");
+  const { data: envData } = useGetEnvironmentQuery();
+  const trxEditEnabled = envData?.environment?.trxEditEnabled ?? true;
+  const trxEditDelayMinutes = envData?.environment?.trxEditDelayMinutes ?? 10;
   const reviewUserTarget = approveTarget ?? rejectTarget;
   const { data: reviewUserData, isFetching: loadingReviewUser } = useGetUserQuery(
     reviewUserTarget?.user_id ?? 0,
@@ -253,6 +260,7 @@ export default function TransactionsPage() {
 
   const [approve] = useApproveTransactionMutation();
   const [reject] = useRejectTransactionMutation();
+  const [updateTrxId, { isLoading: updatingTrxId }] = useUpdateTransactionTrxIdMutation();
   const [reverse] = useReverseTransactionMutation();
   const [submitDraft] = useSubmitDraftMutation();
   const [updateDraft, { isLoading: savingDraft }] = useUpdateDraftMutation();
@@ -843,6 +851,25 @@ export default function TransactionsPage() {
                               }
                             );
                           }
+                          if (canReview && trxEditEnabled) {
+                            const isRejected = t.status === "failed";
+                            const createdMs = Date.parse(String(t.created_at));
+                            const isAgedProcessing =
+                              t.status === "processing" &&
+                              !Number.isNaN(createdMs) &&
+                              Date.now() - createdMs >= trxEditDelayMinutes * 60_000;
+                            if (isRejected || isAgedProcessing) {
+                              items.push({
+                                label: "Edit TrxID",
+                                icon: <Icon.Search width={15} height={15} />,
+                                onClick: () => {
+                                  setEditTrxValue(t.trx_id || "");
+                                  setEditTrxTarget(t);
+                                },
+                                disabled: busyId === t.id,
+                              });
+                            }
+                          }
                           if (canReverse) {
                             items.push({
                               label: "Reverse",
@@ -1058,6 +1085,67 @@ export default function TransactionsPage() {
             </Button>
             <Button type="submit" variant="danger" className="flex-1">
               Confirm reject
+            </Button>
+          </div>
+        </form>
+      </Drawer>
+
+      <Drawer
+        open={editTrxTarget !== null}
+        onClose={() => setEditTrxTarget(null)}
+        title={`Edit TrxID · ${editTrxTarget?.reference ?? ""}`}
+        subtitle={
+          editTrxTarget
+            ? `Update TrxID for this ${editTrxTarget.status === "failed" ? "rejected" : "processing"} transaction and re-queue for upstream verification.`
+            : ""
+        }
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!editTrxTarget || !editTrxValue.trim()) return;
+            try {
+              await updateTrxId({
+                id: editTrxTarget.id,
+                trx_id: editTrxValue.trim(),
+              }).unwrap();
+              dispatch(
+                pushToast({
+                  tone: "success",
+                  title: "TrxID updated",
+                  body: `${editTrxTarget.reference} · ${editTrxValue.trim()}`,
+                })
+              );
+              setEditTrxTarget(null);
+            } catch (err: unknown) {
+              const msg =
+                (err as { data?: { error?: string } })?.data?.error ??
+                "Failed to update TrxID.";
+              dispatch(pushToast({ tone: "danger", title: "Update failed", body: msg }));
+            }
+          }}
+          className="space-y-4"
+        >
+          <Field label="Transaction ID (TrxID)" required>
+            <Input
+              value={editTrxValue}
+              onChange={(e) => setEditTrxValue(e.target.value)}
+              placeholder="e.g. DLF4UREF6C"
+              className="font-mono uppercase"
+              required
+            />
+          </Field>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setEditTrxTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" className="flex-1" loading={updatingTrxId}>
+              Save &amp; Re-verify
             </Button>
           </div>
         </form>
