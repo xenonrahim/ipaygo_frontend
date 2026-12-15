@@ -730,11 +730,11 @@ export default function GatewayPage() {
         )}
       </Card>
 
-      {/* Upstream Error Logs */}
+      {/* Upstream Aggregator Logs */}
       <Card className="mt-6">
         <CardHeader
-          title="Upstream Error Logs"
-          subtitle="Full request/response trace for failed upstream API calls (e.g. HTTP 405, network errors, non-JSON)."
+          title="Upstream Aggregator Logs"
+          subtitle="Full request/response trace for all upstream aggregator API calls (successes and errors)."
           action={
             <div className="flex items-center gap-2">
               <Button
@@ -754,7 +754,7 @@ export default function GatewayPage() {
                   onClick={async () => {
                     await clearErrorLogs().unwrap();
                     setExpandedLogId(null);
-                    dispatch(pushToast({ tone: "info", title: "Error logs cleared" }));
+                    dispatch(pushToast({ tone: "info", title: "Upstream logs cleared" }));
                   }}
                 >
                   Clear all
@@ -765,17 +765,24 @@ export default function GatewayPage() {
         />
         {(errorLogsData?.logs?.length ?? 0) === 0 ? (
           <div className="px-4 py-8 text-center text-[12.5px] text-slate-400">
-            No upstream errors logged yet. Any failed `create_user` or test call will appear here with full details.
+            No upstream aggregator calls logged yet. Any request to the aggregator (status, balance, history, transfer, create_user, webhook, or test call) will appear here with full details.
           </div>
         ) : (
           <div className="divide-y divide-line-soft">
             {errorLogsData!.logs.map((log) => {
               const isOpen = expandedLogId === log.id;
+              const isOk = log.http_status >= 200 && log.http_status < 300 && !log.error_message;
               return (
                 <div key={log.id} className="px-4 py-3 transition-colors hover:bg-slate-50/70">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <Badge className="bg-rose-50 text-rose-700 ring-rose-600/20">
+                      <Badge
+                        className={
+                          isOk
+                            ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20"
+                            : "bg-rose-50 text-rose-700 ring-rose-600/20"
+                        }
+                      >
                         {log.http_status > 0 ? `HTTP ${log.http_status}` : "NET ERR"}
                       </Badge>
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
@@ -817,7 +824,9 @@ export default function GatewayPage() {
                       </Button>
                     </div>
                   </div>
-                  <p className="mt-1 text-[12px] font-medium text-rose-700">{log.error_message}</p>
+                  {log.error_message && (
+                    <p className="mt-1 text-[12px] font-medium text-rose-700">{log.error_message}</p>
+                  )}
 
                   {isOpen && (
                     <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -833,7 +842,12 @@ export default function GatewayPage() {
                         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                           Response Body
                         </p>
-                        <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 font-mono text-[11px] text-rose-300">
+                        <pre
+                          className={cn(
+                            "max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 font-mono text-[11px]",
+                            isOk ? "text-emerald-300" : "text-rose-300"
+                          )}
+                        >
                           {log.response_body || "(empty)"}
                         </pre>
                       </div>
