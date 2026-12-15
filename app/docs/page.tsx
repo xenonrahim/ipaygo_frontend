@@ -96,7 +96,7 @@ const ENDPOINTS: EndpointDef[] = [
       "Customer sees all available online methods (bKash, Nagad, Rocket) & types on the Gateway page and picks one; a number is assigned via round-robin on click. On completed/pending/cancelled, redirects to success_url or redirect_url with ?token=...&reference=...&status=...&trx_id=....",
     params: [
       { name: "amount", type: "number", required: true, desc: "Whole number amount in BDT (must be >= 1)." },
-      { name: "reference", type: "string", required: false, desc: "Unique merchant order reference." },
+      { name: "reference", type: "string", required: true, desc: "Unique merchant order reference." },
       { name: "note", type: "string", required: false, desc: "Order note or customer description." },
       { name: "redirect_url", type: "string", required: false, desc: "Optional override (defaults to your saved merchant Redirect URL)." },
       { name: "success_url", type: "string", required: false, desc: "Optional override (defaults to your saved merchant Success URL)." },
@@ -130,8 +130,8 @@ const ENDPOINTS: EndpointDef[] = [
     params: [
       { name: "amount", type: "number", required: true, desc: "Whole number amount in BDT (must be >= 1)." },
       { name: "method", type: "string", required: true, desc: "MFS channel: bkash, nagad, or rocket." },
-      { name: "mfs_type", type: "string", required: false, desc: "Channel type: personal, merchant, or agent (default: agent)." },
-      { name: "reference", type: "string", required: false, desc: "Unique merchant order reference." },
+      { name: "mfs_type", type: "string", required: true, desc: "Channel type: personal, merchant, or agent." },
+      { name: "reference", type: "string", required: true, desc: "Unique merchant order reference." },
       { name: "note", type: "string", required: false, desc: "Order note or customer description." },
     ],
     body: {
