@@ -795,6 +795,38 @@ export default function SystemSettingsPage() {
             </Button>
           </form>
         </Card>
+
+        {/* Database (PostgreSQL / Adminer) */}
+        <Card>
+          <CardHeader
+            title="Database (PostgreSQL)"
+            subtitle="Open the Adminer web console in a new tab to inspect PostgreSQL tables and run queries."
+            action={
+              <a
+                href="/adminer"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-[13px] font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
+              >
+                Open PostgreSQL (Adminer)
+              </a>
+            }
+          />
+          <div className="grid grid-cols-1 gap-3 px-4 py-3.5 text-[12.5px] sm:grid-cols-3">
+            <div className="rounded-lg border border-line-soft bg-sunken/40 px-3 py-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">System</p>
+              <p className="mt-0.5 font-mono font-medium text-slate-800">PostgreSQL</p>
+            </div>
+            <div className="rounded-lg border border-line-soft bg-sunken/40 px-3 py-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Server</p>
+              <p className="mt-0.5 font-mono font-medium text-slate-800">127.0.0.1</p>
+            </div>
+            <div className="rounded-lg border border-line-soft bg-sunken/40 px-3 py-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Console Path</p>
+              <p className="mt-0.5 font-mono font-medium text-slate-800">/adminer</p>
+            </div>
+          </div>
+        </Card>
       </div>
     </>
   );
