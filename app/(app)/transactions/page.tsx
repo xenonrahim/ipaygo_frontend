@@ -10,6 +10,7 @@ import {
   useGetTransactionsQuery,
   useGetUserQuery,
   useRejectTransactionMutation,
+  useReverifyTransactionMutation,
   useReverseTransactionMutation,
   useSubmitDraftMutation,
   useUpdateDraftMutation,
@@ -260,6 +261,7 @@ export default function TransactionsPage() {
 
   const [approve] = useApproveTransactionMutation();
   const [reject] = useRejectTransactionMutation();
+  const [reverify] = useReverifyTransactionMutation();
   const [updateTrxId, { isLoading: updatingTrxId }] = useUpdateTransactionTrxIdMutation();
   const [reverse] = useReverseTransactionMutation();
   const [submitDraft] = useSubmitDraftMutation();
@@ -851,6 +853,35 @@ export default function TransactionsPage() {
                               }
                             );
                           }
+                          if (canReview && t.status === "processing") {
+                            items.push({
+                              label: "Re-verify",
+                              icon: <Icon.Search width={15} height={15} />,
+                              onClick: async () => {
+                                setBusyId(t.id);
+                                try {
+                                  const res = await reverify(t.id).unwrap();
+                                  dispatch(
+                                    pushToast({
+                                      tone: res.verified ? "success" : "info",
+                                      title: res.verified ? "Payment verified" : "Still processing",
+                                      body: res.message,
+                                    })
+                                  );
+                                } catch (err: unknown) {
+                                  const msg =
+                                    (err as { data?: { error?: string } })?.data?.error ??
+                                    "Re-verify failed.";
+                                  dispatch(
+                                    pushToast({ tone: "danger", title: "Re-verify failed", body: msg })
+                                  );
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              },
+                              disabled: busyId === t.id,
+                            });
+                          }
                           if (canReview && trxEditEnabled) {
                             const isRejected = t.status === "failed";
                             const createdMs = Date.parse(String(t.created_at));
@@ -1145,7 +1176,7 @@ export default function TransactionsPage() {
               Cancel
             </Button>
             <Button type="submit" variant="primary" className="flex-1" loading={updatingTrxId}>
-              Save &amp; Re-verify
+              Save
             </Button>
           </div>
         </form>
