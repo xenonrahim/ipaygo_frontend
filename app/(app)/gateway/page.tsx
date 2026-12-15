@@ -829,7 +829,15 @@ export default function GatewayPage() {
                   )}
 
                   {isOpen && (
-                    <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
+                      <div>
+                        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                          Request Headers
+                        </p>
+                        <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 font-mono text-[11px] text-sky-300">
+                          {log.request_headers || "(not recorded)"}
+                        </pre>
+                      </div>
                       <div>
                         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                           Request Body

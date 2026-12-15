@@ -238,6 +238,7 @@ export interface UpstreamErrorLog {
   http_status: number;
   source_ip?: string;
   error_message: string;
+  request_headers?: string;
   request_body: string;
   response_body: string;
   created_at: string;
