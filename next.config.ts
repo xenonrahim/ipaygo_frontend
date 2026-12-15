@@ -43,6 +43,14 @@ const nextConfig: NextConfig = {
         source: "/health",
         destination: `${backendUrl}/health`,
       },
+      {
+        source: "/adminer",
+        destination: "http://127.0.0.1:8082/",
+      },
+      {
+        source: "/adminer/:path*",
+        destination: "http://127.0.0.1:8082/:path*",
+      },
     ];
   },
 };
