@@ -18,6 +18,7 @@ interface PaymentSession {
   amount: number;
   method: string;
   mfs_type: string;
+  method_locked?: boolean;
   mfs_number: string;
   from_number?: string;
   note: string;
@@ -905,7 +906,7 @@ function HostedCheckoutInner() {
                 )}
               </div>
 
-              {choosingMethod || !session.method || !session.mfs_number ? (
+              {(!session.method_locked && choosingMethod) || !session.method || !session.mfs_number ? (
                 <div className="space-y-4 p-6">
                   <div className="flex items-center justify-between">
                     <p className="text-[12.5px] font-semibold text-slate-800">
@@ -1074,8 +1075,8 @@ function HostedCheckoutInner() {
                   >
                     {t("Verify & Submit Payment")}
                   </Button>
-                  <div className={cn("grid gap-2", availableChannels.length > 0 ? "grid-cols-2" : "grid-cols-1")}>
-                    {availableChannels.length > 0 && (
+                  <div className={cn("grid gap-2", !session.method_locked && availableChannels.length > 0 ? "grid-cols-2" : "grid-cols-1")}>
+                    {!session.method_locked && availableChannels.length > 0 && (
                       <Button
                         type="button"
                         variant="secondary"
