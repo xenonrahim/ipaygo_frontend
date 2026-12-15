@@ -232,8 +232,8 @@ export default function MfsPage() {
       if (showToast) {
         dispatch(
           pushToast({
-            tone: res.active && res.ready ? "success" : "info",
-            title: `Aggregator status: ${res.active ? (res.ready ? "Active & Ready" : "Not ready") : "Inactive"}`,
+            tone: res.active ? "success" : "info",
+            title: `Aggregator status: ${res.active ? "Active" : "Inactive"}`,
             body: `${acc.number} · ${res.service || (res.active ? "up" : "down")}`,
           })
         );
@@ -771,18 +771,11 @@ export default function MfsPage() {
                                       label: "Aggregator: Inactive",
                                       title: st.service ? `Service: ${st.service}` : "Inactive on aggregator",
                                     }
-                                  : st.ready
-                                  ? {
+                                  : {
                                       cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/15",
                                       dot: "bg-emerald-500",
                                       label: "Aggregator: Active",
-                                      title: `Service: ${st.service || "up"} · Ready`,
-                                    }
-                                  : {
-                                      cls: "bg-amber-50 text-amber-700 ring-amber-600/20",
-                                      dot: "bg-amber-500",
-                                      label: "Aggregator: Not ready",
-                                      title: `Service: ${st.service || "up"} · Active on aggregator but SIM not ready`,
+                                      title: `Service: ${st.service || "up"} · Active`,
                                     };
                                 return (
                                   <div className="flex items-center gap-1" title={badgeProps.title}>
