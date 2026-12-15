@@ -348,6 +348,12 @@ export default function TransactionsPage() {
     setDateFrom("");
     setDateTo("");
     setQuery("");
+    try {
+      localStorage.removeItem(FILTER_CACHE_KEY);
+    } catch {
+      // ignore
+    }
+    refetch();
   };
 
   const pg = usePagination(rows, 15);
@@ -451,7 +457,7 @@ export default function TransactionsPage() {
         {/* Compact Single-Row Filter Bar */}
         <div className="border-b border-line-soft px-4 py-3">
           <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-            <div className="h-scroll flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg bg-sunken p-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-lg bg-sunken p-1">
               {STATUS_TABS.map((tab) => {
                 const active = statusF === tab.value;
                 return (
@@ -459,7 +465,7 @@ export default function TransactionsPage() {
                     key={tab.label}
                     onClick={() => setStatusF(tab.value)}
                     className={cn(
-                      "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-all duration-150",
+                      "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-all duration-150",
                       active
                         ? tab.value === "live"
                           ? "bg-white text-emerald-700 shadow-card ring-1 ring-emerald-500/20"
@@ -511,11 +517,20 @@ export default function TransactionsPage() {
                 )}
               </button>
 
-              {filtersActive && (
-                <Button size="sm" variant="ghost" onClick={clearFilters} className="text-slate-500 hover:text-rose-600">
-                  Reset
-                </Button>
-              )}
+              <button
+                type="button"
+                onClick={clearFilters}
+                title="Reset filters and reload transactions"
+                className={cn(
+                  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[12.5px] font-medium transition-all",
+                  filtersActive
+                    ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                    : "border-line bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+                )}
+              >
+                <Icon.X width={13} height={13} />
+                <span>Reset</span>
+              </button>
 
               <span className="ml-0.5 whitespace-nowrap rounded-md bg-slate-100 px-2 py-1 text-[11.5px] text-slate-500">
                 <span className="tnum font-semibold text-slate-800">{rows.length}</span> / {all.length}
@@ -615,19 +630,18 @@ export default function TransactionsPage() {
             }
           />
         ) : (
-          <div className="h-scroll max-h-[calc(100vh-290px)] min-h-[280px] overflow-auto">
-            <table className="w-full min-w-[960px] border-collapse text-left">
+          <div className="h-scroll max-h-[calc(100vh-260px)] min-h-[280px] overflow-auto">
+            <table className="w-full min-w-[780px] border-collapse text-left">
               <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur">
                 <tr className="border-b border-line-soft text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-                  <th className="px-4 py-3">Reference</th>
-                  <th className="px-3 py-3">Account</th>
-                  <th className="px-3 py-3">Type</th>
-                  <th className="px-3 py-3 text-right">Amount</th>
-                  <th className="px-3 py-3 text-right">Charges &amp; Profit</th>
-                  <th className="px-3 py-3 text-right">Balance</th>
-                  <th className="px-3 py-3">Created At</th>
-                  <th className="px-3 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="py-2.5 pl-4 pr-2.5">Reference</th>
+                  <th className="px-2.5 py-2.5">Account</th>
+                  <th className="px-2.5 py-2.5">Type</th>
+                  <th className="px-2.5 py-2.5 text-right">Amount</th>
+                  <th className="px-2.5 py-2.5 text-right">Balance</th>
+                  <th className="px-2.5 py-2.5">Created</th>
+                  <th className="px-2.5 py-2.5">Status</th>
+                  <th className="py-2.5 pl-2.5 pr-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
@@ -638,16 +652,16 @@ export default function TransactionsPage() {
                   const canReverse = canReview && t.status === "completed" && t.kind !== "reversal" && !t.mirror_of;
                   return (
                     <tr key={t.id} className={cn("group transition-colors hover:bg-slate-50/80", dimmed && "opacity-70")}>
-                      <td className="px-4 py-3">
+                      <td className="py-2.5 pl-4 pr-2.5 align-top">
                         <div className="flex items-center gap-1.5 whitespace-nowrap">
-                          <span className="tnum text-[13px] font-semibold text-slate-900">{t.reference}</span>
+                          <span className="tnum text-[12.5px] font-semibold text-slate-900">{t.reference}</span>
                           {t.mirror_of && (
                             <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
                               mirror
                             </span>
                           )}
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-slate-500">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
                           <span className="capitalize font-medium text-slate-600">{t.method}</span>
                           {t.mfs_type && (
                             <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
@@ -655,21 +669,21 @@ export default function TransactionsPage() {
                             </span>
                           )}
                           {t.mfs_number && (
-                            <span className="font-mono text-[11px] text-slate-500">
+                            <span className="font-mono text-[10.5px] text-slate-500">
                               {t.mfs_number}
                             </span>
                           )}
                         </div>
                         {(t.trx_id || t.from_number) && (
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
                             {t.trx_id && (
-                              <div className="inline-flex items-center gap-1 rounded-md bg-brand-50/70 px-1.5 py-0.5 text-[11px] ring-1 ring-inset ring-brand-600/15">
+                              <div className="inline-flex items-center gap-1 rounded bg-brand-50/70 px-1.5 py-0.5 text-[10.5px] ring-1 ring-inset ring-brand-600/15">
                                 <span className="font-medium text-brand-700">TrxID</span>
                                 <span className="font-mono font-semibold text-slate-900">{t.trx_id}</span>
                               </div>
                             )}
                             {t.from_number && (
-                              <div className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] ring-1 ring-inset ring-slate-200">
+                              <div className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] ring-1 ring-inset ring-slate-200">
                                 <span className="font-medium text-slate-600">From</span>
                                 <span className="font-mono font-semibold text-slate-900">{t.from_number}</span>
                               </div>
@@ -677,21 +691,21 @@ export default function TransactionsPage() {
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-3">
-                        <div className="flex items-center gap-2.5">
+                      <td className="px-2.5 py-2.5 align-top">
+                        <div className="flex items-center gap-2">
                           <Avatar name={t.user_name} size="sm" color={s.avatar} />
-                          <div className="min-w-0">
-                            <p className="truncate text-[13.5px] font-medium text-slate-900">{t.user_name}</p>
-                            <p className="truncate text-[11.5px] text-slate-500">
+                          <div className="min-w-0 max-w-[140px]">
+                            <p className="truncate text-[13px] font-medium text-slate-900">{t.user_name}</p>
+                            <p className="truncate text-[11px] text-slate-500">
                               {s.label}
-                              {t.counterparty_name ? ` · vs ${t.counterparty_name}` : ""}
+                              {t.counterparty_name ? ` · ${t.counterparty_name}` : ""}
                             </p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-3">
-                        <div className="flex items-center gap-2 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-800">
+                      <td className="px-2.5 py-2.5 align-top">
+                        <div className="flex items-center gap-1.5 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-slate-800">
                             <span className={cn("h-1.5 w-1.5 rounded-full", t.type === "credit" ? "bg-emerald-500" : "bg-amber-500")} />
                             {t.note?.startsWith("Settlement")
                               ? t.kind === "deposit"
@@ -701,7 +715,7 @@ export default function TransactionsPage() {
                           </span>
                           <span
                             className={cn(
-                              "rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase",
+                              "rounded px-1.5 py-0.5 text-[9.5px] font-semibold uppercase",
                               t.type === "credit" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
                             )}
                           >
@@ -713,86 +727,68 @@ export default function TransactionsPage() {
                             .replace(/^Settlement (?:Deposit|Withdraw)\s*(?:—\s*)?/i, "")
                             .trim();
                           return cleanNote ? (
-                            <p className="mt-0.5 max-w-[180px] truncate text-[11.5px] text-slate-400" title={cleanNote}>
+                            <p className="mt-0.5 max-w-[155px] truncate text-[11px] text-slate-400" title={cleanNote}>
                               {cleanNote}
                             </p>
                           ) : null;
                         })()}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right">
-                        <span className={cn("tnum text-[13.5px] font-semibold", t.type === "credit" ? "text-emerald-700" : "text-amber-700")}>
+                      <td className="whitespace-nowrap px-2.5 py-2.5 text-right align-top">
+                        <span className={cn("tnum text-[13px] font-semibold", t.type === "credit" ? "text-emerald-700" : "text-amber-700")}>
                           {t.type === "credit" ? "+" : "−"}<Money amount={t.amount} />
                         </span>
                         {t.net_amount !== undefined && t.net_amount !== t.amount && (
-                          <p className="tnum mt-0.5 text-[11px] text-slate-400">
+                          <p className="tnum mt-0.5 text-[10.5px] text-slate-400">
                             Net <Money amount={t.net_amount} />
                           </p>
                         )}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right">
                         {(() => {
                           const charge = t.charge_amount ?? 0;
                           const comm = t.commission_amount ?? 0;
                           const profit = t.admin_profit ?? 0;
-                          if (charge === 0 && comm === 0 && profit === 0) {
-                            return <span className="text-[12px] text-slate-300">—</span>;
-                          }
+                          if (charge === 0 && comm === 0 && profit === 0) return null;
                           return (
-                            <div className="inline-flex flex-col items-end gap-0.5 text-[11.5px]">
+                            <div className="mt-0.5 flex flex-wrap justify-end gap-1.5 text-[10.5px]">
                               {charge > 0 && (
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-slate-400">Charge</span>
-                                  <span className="tnum font-medium text-amber-700">
-                                    <Money amount={charge} />
-                                  </span>
-                                </div>
+                                <span className="tnum text-amber-700">
+                                  Chg <Money amount={charge} />
+                                </span>
                               )}
                               {comm > 0 && (
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-slate-400">Comm</span>
-                                  <span className="tnum font-medium text-sky-700">
-                                    <Money amount={comm} />
-                                  </span>
-                                </div>
+                                <span className="tnum text-sky-700">
+                                  Comm <Money amount={comm} />
+                                </span>
                               )}
                               {profit !== 0 && (
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-slate-400">Profit</span>
-                                  <span
-                                    className={cn(
-                                      "tnum font-semibold",
-                                      profit > 0 ? "text-emerald-700" : "text-rose-600"
-                                    )}
-                                  >
-                                    {profit > 0 ? "+" : "−"}<Money amount={Math.abs(profit)} />
-                                  </span>
-                                </div>
+                                <span className={cn("tnum font-semibold", profit > 0 ? "text-emerald-700" : "text-rose-600")}>
+                                  Pft {profit > 0 ? "+" : "−"}<Money amount={Math.abs(profit)} />
+                                </span>
                               )}
                             </div>
                           );
                         })()}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right">
-                        <span className={cn("tnum text-[13.5px] font-semibold", t.balance_after < 0 ? "text-rose-600" : "text-slate-900")}>
+                      <td className="whitespace-nowrap px-2.5 py-2.5 text-right align-top">
+                        <span className={cn("tnum text-[13px] font-semibold", t.balance_after < 0 ? "text-rose-600" : "text-slate-900")}>
                           <Money amount={t.balance_after} />
                         </span>
-                        <p className="tnum mt-0.5 text-[11px] text-slate-400">
+                        <p className="tnum mt-0.5 text-[10.5px] text-slate-400">
                           from <Money amount={t.balance_before ?? 0} />
                         </p>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5">
-                        <p className="text-[12.5px] font-medium text-slate-700">{formatDate(t.created_at)}</p>
-                        <p className="text-[11px] text-slate-400">
+                      <td className="whitespace-nowrap px-2.5 py-2.5 align-top">
+                        <p className="text-[12px] font-medium text-slate-700">{formatDate(t.created_at)}</p>
+                        <p className="text-[10.5px] text-slate-400">
                           {formatTime(t.created_at)} · {timeAgo(t.created_at)}
                         </p>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5">
-                        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ring-1 ring-inset", st.cls)}>
+                      <td className="whitespace-nowrap px-2.5 py-2.5 align-top">
+                        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset", st.cls)}>
                           <span className={cn("h-1.5 w-1.5 rounded-full", st.dot)} />
                           {st.label}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="py-2.5 pl-2.5 pr-4 text-right align-top">
                         {(() => {
                           const items: MenuItem[] = [];
                           if (t.status === "draft" && canManageDrafts) {

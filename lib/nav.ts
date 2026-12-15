@@ -63,6 +63,14 @@ export const NAV: NavItem[] = [
     section: "Workspace",
   },
   {
+    href: "/panel-history",
+    label: "Panel History",
+    icon: "Doc",
+    permissions: ["balance:manage", "roles:manage"],
+    roles: ["admin"],
+    section: "Workspace",
+  },
+  {
     href: "/charges",
     label: "Charges & Rates",
     icon: "Percent",

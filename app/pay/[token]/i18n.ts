@@ -88,6 +88,9 @@ const BN: Record<string, string> = {
   "No online MFS channels are available right now. Please try again shortly.":
     "এই মুহূর্তে কোনো পেমেন্ট মাধ্যম চালু নেই। কিছুক্ষণ পর আবার চেষ্টা করুন।",
   "{count} online": "{count}টি চালু",
+  "Cash out to this {method} number": "এই {method} নম্বরে ক্যাশ আউট করুন",
+  "Send money to this {method} number": "এই {method} নম্বরে সেন্ড মানি করুন",
+  "Make payment to this {method} number": "এই {method} নম্বরে পেমেন্ট করুন",
   "Send money / cash-in to this {method} number": "এই {method} নম্বরে সেন্ড মানি / ক্যাশ ইন করুন",
   Copy: "কপি",
   Copied: "কপি হয়েছে",

@@ -528,11 +528,19 @@ function HostedCheckoutInner() {
     !session.from_number &&
     envData?.environment?.senderNumberPopup !== false;
 
+  const normalizeBDPhone = (raw: string): string | null => {
+    let digits = raw.replace(/\D/g, "");
+    if (digits.startsWith("880") && digits.length === 13) {
+      digits = "0" + digits.slice(3);
+    }
+    return /^01[3-9]\d{8}$/.test(digits) ? digits : null;
+  };
+
   const handleConfirmSenderNumber = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = senderNumber.trim();
-    if (cleaned.length < 6) {
-      setSenderErr("Please enter your valid mobile number.");
+    const cleaned = normalizeBDPhone(senderNumber.trim());
+    if (!cleaned) {
+      setSenderErr("Please enter a valid Bangladeshi mobile number (e.g. 017XXXXXXXX).");
       return;
     }
     setSenderErr(null);
@@ -982,7 +990,16 @@ function HostedCheckoutInner() {
                 {session.mfs_number && (
                   <div className="wallet-box rounded-xl border border-line bg-sunken/40 p-4">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                      {t("Send money / cash-in to this {method} number", { method: methodLabel })}
+                      {t(
+                        session.mfs_type?.toLowerCase() === "agent"
+                          ? "Cash out to this {method} number"
+                          : session.mfs_type?.toLowerCase() === "personal"
+                            ? "Send money to this {method} number"
+                            : session.mfs_type?.toLowerCase() === "merchant"
+                              ? "Make payment to this {method} number"
+                              : "Send money / cash-in to this {method} number",
+                        { method: methodLabel }
+                      )}
                     </p>
                     <div className="mt-1.5 flex items-center justify-between gap-2">
                       <span className="font-mono text-[18px] font-bold tracking-wide text-slate-900">

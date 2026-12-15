@@ -229,6 +229,27 @@ export interface UpstreamWebhookLog {
   created_at: string;
 }
 
+export interface UpstreamHistoryEntry {
+  id: number;
+  mfs_account_id: number;
+  aggregator_code: string;
+  upstream_id: number;
+  operator: string;
+  account_type: string;
+  msisdn: string;
+  txn_id: string;
+  direction: string;
+  txn_type: string;
+  amount: number;
+  fee: number;
+  counterparty: string;
+  balance_after: number;
+  source: string;
+  upstream_created_at: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface UpstreamErrorLog {
   id: number;
   aggregator_code: string;
@@ -1495,6 +1516,34 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Gateway"],
     }),
+    getUpstreamHistoryEntries: builder.query<
+      { entries: UpstreamHistoryEntry[]; total: number; page: number; limit: number },
+      { search?: string; operator?: string; direction?: string; mfs_account_id?: number; page?: number; limit?: number } | void
+    >({
+      query: (params) => {
+        const sp = new URLSearchParams();
+        if (params?.search) sp.set("search", params.search);
+        if (params?.operator) sp.set("operator", params.operator);
+        if (params?.direction) sp.set("direction", params.direction);
+        if (params?.mfs_account_id) sp.set("mfs_account_id", String(params.mfs_account_id));
+        if (params?.page) sp.set("page", String(params.page));
+        if (params?.limit) sp.set("limit", String(params.limit));
+        const qs = sp.toString();
+        return `/api/gateway/history-entries${qs ? `?${qs}` : ""}`;
+      },
+      providesTags: ["Gateway"],
+    }),
+    syncUpstreamHistoryEntries: builder.mutation<
+      { ok: boolean; synced_count: number; accounts_synced: number },
+      { mfs_account_id?: number; trxid?: string; limit?: number }
+    >({
+      query: (body) => ({
+        url: "/api/gateway/history-entries/sync",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Gateway"],
+    }),
     getDeveloperConfig: builder.query<{ config: DeveloperConfigPayload }, void>({
       query: () => "/api/developers/config",
       providesTags: ["Developer"],
@@ -1750,6 +1799,8 @@ export const {
   useConfigureAggregatorWebhookMutation,
   useGetUpstreamWebhookLogsQuery,
   useClearUpstreamWebhookLogsMutation,
+  useGetUpstreamHistoryEntriesQuery,
+  useSyncUpstreamHistoryEntriesMutation,
   useGetDeveloperConfigQuery,
   useSaveDeveloperConfigMutation,
   useTestWebhookMutation,
