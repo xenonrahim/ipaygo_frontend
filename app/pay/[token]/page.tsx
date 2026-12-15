@@ -989,7 +989,8 @@ function HostedCheckoutInner() {
               <form onSubmit={handleSubmit} className="space-y-4 p-6">
                 {session.mfs_number && (
                   <div className="wallet-box rounded-xl border border-line bg-sunken/40 p-4">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    <p className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 px-2.5 py-1 text-[12px] font-bold uppercase tracking-wide text-amber-900 ring-1 ring-inset ring-amber-300/80">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                       {t(
                         session.mfs_type?.toLowerCase() === "agent"
                           ? "Cash out to this {method} number"
