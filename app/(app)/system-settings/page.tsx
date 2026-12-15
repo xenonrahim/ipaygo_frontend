@@ -139,6 +139,7 @@ export default function SystemSettingsPage() {
   const testMode = envData?.environment?.testMode ?? true;
   const h2hEnabled = envData?.environment?.h2hEnabled ?? true;
   const senderNumberPopup = envData?.environment?.senderNumberPopup ?? true;
+  const requireAggregatorOnline = envData?.environment?.requireAggregatorOnline ?? true;
   const gatewayAllMethods = envData?.environment?.gatewayAllMethods ?? true;
   const gatewayDirectMethod = envData?.environment?.gatewayDirectMethod ?? true;
   const gatewayOptionMode =
@@ -154,6 +155,7 @@ export default function SystemSettingsPage() {
     testMode?: boolean;
     h2hEnabled?: boolean;
     senderNumberPopup?: boolean;
+    requireAggregatorOnline?: boolean;
     gatewayOptionMode?: "all" | "option1" | "option2";
   }) => {
     const nextMode = patch.gatewayOptionMode ?? gatewayOptionMode;
@@ -163,6 +165,7 @@ export default function SystemSettingsPage() {
         testMode: patch.testMode ?? testMode,
         h2hEnabled: patch.h2hEnabled ?? h2hEnabled,
         senderNumberPopup: patch.senderNumberPopup ?? senderNumberPopup,
+        requireAggregatorOnline: patch.requireAggregatorOnline ?? requireAggregatorOnline,
         gatewayOptionMode: nextMode,
         gatewayAllMethods: nextMode !== "option2",
         gatewayDirectMethod: nextMode !== "option1",
@@ -386,6 +389,12 @@ export default function SystemSettingsPage() {
               help: "Ask customer for their sender number in a popup before paying",
               on: senderNumberPopup,
               toggle: () => toggleEnv({ senderNumberPopup: !senderNumberPopup }),
+            },
+            {
+              label: "Require Both Platform & Aggregator Active",
+              help: "ON: SIM shows in Gateway & API only when both Platform and Aggregator are Active. OFF: Platform Active SIMs show even if Aggregator is Offline.",
+              on: requireAggregatorOnline,
+              toggle: () => toggleEnv({ requireAggregatorOnline: !requireAggregatorOnline }),
             },
           ].map((row) => (
             <div key={row.label} className="flex items-center justify-between gap-4 px-5 py-4">

@@ -280,6 +280,7 @@ export interface EnvironmentConfig {
   gatewayOptionMode?: GatewayOptionMode;
   h2hEnabled?: boolean;
   senderNumberPopup?: boolean;
+  requireAggregatorOnline?: boolean;
   trxEditEnabled?: boolean;
   trxEditDelayMinutes?: number;
 }
