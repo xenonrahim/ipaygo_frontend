@@ -1601,7 +1601,7 @@ export const apiSlice = createApi({
     }),
     syncUpstreamHistoryEntries: builder.mutation<
       { ok: boolean; synced_count: number; accounts_synced: number },
-      { mfs_account_id?: number; trxid?: string; limit?: number }
+      { mfs_account_id?: number; provider?: string; trxid?: string; limit?: number }
     >({
       query: (body) => ({
         url: "/api/gateway/history-entries/sync",

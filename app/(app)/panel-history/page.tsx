@@ -62,11 +62,18 @@ export default function PanelHistoryPage() {
   const [page, setPage] = useState(1);
   const limit = 50;
 
+  const [syncProvider, setSyncProvider] = useState<string>("");
   const [syncSimId, setSyncSimId] = useState<string>("");
   const [syncTrxId, setSyncTrxId] = useState<string>("");
 
   const { data: mfsData } = useGetAllMFSQuery(undefined, { skip: !isAdmin });
   const mfsAccounts: MFSAccount[] = mfsData?.accounts ?? [];
+  const syncProviders = Array.from(
+    new Set(mfsAccounts.map((a) => a.provider.toLowerCase()).filter(Boolean))
+  ).sort();
+  const filteredSyncAccounts = syncProvider
+    ? mfsAccounts.filter((a) => a.provider.toLowerCase() === syncProvider)
+    : mfsAccounts;
 
   const {
     data,
@@ -100,6 +107,7 @@ export default function PanelHistoryPage() {
     try {
       const res = await syncHistory({
         mfs_account_id: syncSimId ? Number(syncSimId) : 0,
+        provider: syncProvider || undefined,
         trxid: trx || undefined,
         limit: 50,
       }).unwrap();
@@ -193,6 +201,25 @@ export default function PanelHistoryPage() {
       {/* Sync from Upstream Panel */}
       <Card className="p-4">
         <div className="flex flex-col gap-3 md:flex-row md:items-end">
+          <div className="w-full md:w-44">
+            <label className="mb-1 block text-[11.5px] font-medium text-slate-600">
+              MFS Channel
+            </label>
+            <Select
+              value={syncProvider}
+              onChange={(e) => {
+                setSyncProvider(e.target.value);
+                setSyncSimId("");
+              }}
+            >
+              <option value="">All MFS</option>
+              {syncProviders.map((p) => (
+                <option key={p} value={p}>
+                  {p.toUpperCase()}
+                </option>
+              ))}
+            </Select>
+          </div>
           <div className="flex-1">
             <label className="mb-1 block text-[11.5px] font-medium text-slate-600">
               Sync SIM / MFS Account
@@ -201,8 +228,10 @@ export default function PanelHistoryPage() {
               value={syncSimId}
               onChange={(e) => setSyncSimId(e.target.value)}
             >
-              <option value="">All active approved SIMs</option>
-              {mfsAccounts.map((acc) => (
+              <option value="">
+                {syncProvider ? `All active ${syncProvider.toUpperCase()} SIMs` : "All active approved SIMs"}
+              </option>
+              {filteredSyncAccounts.map((acc) => (
                 <option key={acc.id} value={String(acc.id)}>
                   {acc.provider.toUpperCase()} · {acc.number} ({acc.account_type})
                 </option>
