@@ -24,6 +24,7 @@ const DeleteAccountModal = dynamic(() => import("../DeleteAccountModal").then((m
 const SetPasswordModal = dynamic(() => import("@/components/ui/SetPasswordModal").then((m) => m.SetPasswordModal), { ssr: false });
 import { formatBytes, optimizeFileToDataUrl } from "@/lib/image";
 import { Icon } from "@/components/ui/Icons";
+import { ImageLightbox } from "@/components/ui/ImageLightbox";
 import {
   Avatar,
   Badge,
@@ -137,6 +138,7 @@ function ProfilePageInner() {
   const [kycBusinessDraft, setKycBusinessDraft] = useState<string | null>(null);
   const [kycPhotoDraft, setKycPhotoDraft] = useState<string | null>(null);
   const [kycDocumentDraft, setKycDocumentDraft] = useState<string | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
   const [activeTab, setActiveTab] = useState<"profile" | "transactions" | "charges" | "mfs">("profile");
   const [txnFilter, setTxnFilter] = useState<"all" | "pending" | "completed" | "draft">("all");
   const [busyTxnId, setBusyTxnId] = useState<number | null>(null);
@@ -534,8 +536,15 @@ function ProfilePageInner() {
                       )}
                     </div>
                     {effectivePhoto ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={effectivePhoto} alt="User photo" className="max-h-48 w-full rounded-lg border border-line bg-white object-contain p-1.5" />
+                      <button
+                        type="button"
+                        onClick={() => setPreviewImage({ src: effectivePhoto, alt: "User Photo / Selfie" })}
+                        className="group relative block w-full cursor-zoom-in overflow-hidden rounded-lg border border-line bg-white p-1.5"
+                        title="Click to view full size"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={effectivePhoto} alt="User photo" className="max-h-48 w-full object-contain transition-transform duration-150 group-hover:scale-[1.02]" />
+                      </button>
                     ) : (
                       <p className="py-6 text-center text-[12px] text-slate-400">No photo uploaded</p>
                     )}
@@ -561,8 +570,15 @@ function ProfilePageInner() {
                     </div>
                     {effectiveDocument ? (
                       effectiveDocument.startsWith("data:image") || /\.(png|jpe?g|webp|gif|svg)$/i.test(effectiveDocument) ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={effectiveDocument} alt="KYC document" className="max-h-48 w-full rounded-lg border border-line bg-white object-contain p-1.5" />
+                        <button
+                          type="button"
+                          onClick={() => setPreviewImage({ src: effectiveDocument, alt: "KYC Document (NID / License)" })}
+                          className="group relative block w-full cursor-zoom-in overflow-hidden rounded-lg border border-line bg-white p-1.5"
+                          title="Click to view full size"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={effectiveDocument} alt="KYC document" className="max-h-48 w-full object-contain transition-transform duration-150 group-hover:scale-[1.02]" />
+                        </button>
                       ) : (
                         <a href={effectiveDocument} target="_blank" rel="noreferrer" className="block break-all text-[12.5px] text-brand-600 underline">
                           {effectiveDocument}
@@ -794,6 +810,11 @@ function ProfilePageInner() {
           onClose={() => setPasswordOpen(false)}
         />
       )}
+      <ImageLightbox
+        src={previewImage?.src ?? null}
+        alt={previewImage?.alt}
+        onClose={() => setPreviewImage(null)}
+      />
     </>
   );
 }

@@ -9,6 +9,7 @@ import { useGetUsersQuery, useReviewKYCMutation } from "@/store/apiSlice";
 import { Drawer } from "@/components/ui/Drawer";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Icon } from "@/components/ui/Icons";
+import { ImageLightbox } from "@/components/ui/ImageLightbox";
 import {
   Avatar,
   Badge,
@@ -46,6 +47,7 @@ export default function KycVerificationPage() {
   const [roleF, setRoleF] = useState("");
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<User | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
   const [note, setNote] = useState("");
   const [partnerId, setPartnerId] = useState("");
   const [confirmAction, setConfirmAction] = useState<"verified" | "rejected" | null>(null);
@@ -304,24 +306,38 @@ export default function KycVerificationPage() {
                 {target.kyc_photo && (
                   <div>
                     <p className="mb-1.5 text-[12px] font-medium text-slate-700">User Photo / Selfie</p>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={target.kyc_photo}
-                      alt="User selfie"
-                      className="h-44 w-full rounded-xl border border-line bg-sunken/30 object-contain p-2"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setPreviewImage({ src: target.kyc_photo!, alt: "User Photo / Selfie" })}
+                      className="block w-full cursor-zoom-in overflow-hidden rounded-xl border border-line bg-sunken/30 p-2"
+                      title="Click to view full size"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={target.kyc_photo}
+                        alt="User selfie"
+                        className="h-44 w-full object-contain"
+                      />
+                    </button>
                   </div>
                 )}
                 {target.kyc_document && (
                   <div>
                     <p className="mb-1.5 text-[12px] font-medium text-slate-700">KYC Document</p>
                     {target.kyc_document.startsWith("data:image") || /\.(png|jpe?g|webp|gif|svg)$/i.test(target.kyc_document) ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={target.kyc_document}
-                        alt="KYC document"
-                        className="h-44 w-full rounded-xl border border-line bg-sunken/30 object-contain p-2"
-                      />
+                      <button
+                        type="button"
+                        onClick={() => setPreviewImage({ src: target.kyc_document!, alt: "KYC Document" })}
+                        className="block w-full cursor-zoom-in overflow-hidden rounded-xl border border-line bg-sunken/30 p-2"
+                        title="Click to view full size"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={target.kyc_document}
+                          alt="KYC document"
+                          className="h-44 w-full object-contain"
+                        />
+                      </button>
                     ) : (
                       <a
                         href={target.kyc_document}
@@ -404,6 +420,11 @@ export default function KycVerificationPage() {
           setConfirmAction(null);
           await submitReview(action);
         }}
+      />
+      <ImageLightbox
+        src={previewImage?.src ?? null}
+        alt={previewImage?.alt}
+        onClose={() => setPreviewImage(null)}
       />
     </>
   );
