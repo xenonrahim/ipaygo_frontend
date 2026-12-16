@@ -1005,7 +1005,8 @@ export default function TransactionsPage() {
                             canReview &&
                             t.kind === "withdrawal" &&
                             (t.status === "processing" || t.status === "pending") &&
-                            !t.trx_id
+                            !t.trx_id &&
+                            !t.note?.includes("TrxID:")
                           ) {
                             items.push({
                               label: "Retry Payout",
