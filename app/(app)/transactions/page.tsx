@@ -980,9 +980,13 @@ export default function TransactionsPage() {
                               }
                             );
                           }
-                          if (canReview && t.status === "processing") {
+                          if (
+                            canReview &&
+                            Boolean(t.trx_id) &&
+                            (t.status === "processing" || t.status === "pending" || t.status === "failed")
+                          ) {
                             items.push({
-                              label: "Re-verify",
+                              label: "Fetch / Verify TrxID",
                               icon: <Icon.Search width={15} height={15} />,
                               onClick: async () => {
                                 setBusyId(t.id);
