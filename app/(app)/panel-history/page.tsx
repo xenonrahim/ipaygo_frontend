@@ -6,7 +6,6 @@ import { pushToast } from "@/store/uiSlice";
 import {
   useGetAllMFSQuery,
   useGetUpstreamHistoryEntriesQuery,
-  useSyncUpstreamHistoryEntriesMutation,
   type MFSAccount,
   type UpstreamHistoryEntry,
 } from "@/store/apiSlice";
@@ -62,18 +61,8 @@ export default function PanelHistoryPage() {
   const [page, setPage] = useState(1);
   const limit = 50;
 
-  const [syncProvider, setSyncProvider] = useState<string>("");
-  const [syncSimId, setSyncSimId] = useState<string>("");
-  const [syncTrxId, setSyncTrxId] = useState<string>("");
-
   const { data: mfsData } = useGetAllMFSQuery(undefined, { skip: !isAdmin });
   const mfsAccounts: MFSAccount[] = mfsData?.accounts ?? [];
-  const syncProviders = Array.from(
-    new Set(mfsAccounts.map((a) => a.provider.toLowerCase()).filter(Boolean))
-  ).sort();
-  const filteredSyncAccounts = syncProvider
-    ? mfsAccounts.filter((a) => a.provider.toLowerCase() === syncProvider)
-    : mfsAccounts;
 
   const {
     data,
@@ -92,8 +81,6 @@ export default function PanelHistoryPage() {
     { skip: !isAdmin }
   );
 
-  const [syncHistory, { isLoading: syncing }] = useSyncUpstreamHistoryEntriesMutation();
-
   const entries: UpstreamHistoryEntry[] = data?.entries ?? [];
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / limit));
@@ -101,42 +88,6 @@ export default function PanelHistoryPage() {
   const incomingCount = entries.filter((e) => !isOutgoing(e.direction)).length;
   const outgoingCount = entries.filter((e) => isOutgoing(e.direction)).length;
   const pageVolume = entries.reduce((sum, e) => sum + (e.amount || 0), 0);
-
-  const handleSync = async (overrideTrxId?: string) => {
-    const trx = (overrideTrxId ?? syncTrxId).trim();
-    try {
-      const res = await syncHistory({
-        mfs_account_id: syncSimId ? Number(syncSimId) : 0,
-        provider: syncProvider || undefined,
-        trxid: trx || undefined,
-        limit: 50,
-      }).unwrap();
-      dispatch(
-        pushToast({
-          tone: "success",
-          title: "Panel history synced",
-          body: `Fetched ${res.synced_count} item(s) across ${res.accounts_synced} SIM(s) and saved to local cache.`,
-        })
-      );
-      if (trx) {
-        setSearch(trx);
-      }
-      setPage(1);
-      refetch();
-    } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "data" in err
-          ? (err as { data?: { error?: string } }).data?.error
-          : undefined;
-      dispatch(
-        pushToast({
-          tone: "danger",
-          title: "Panel sync failed",
-          body: msg || "Could not fetch history from upstream aggregator.",
-        })
-      );
-    }
-  };
 
   const copyTrx = (trx: string) => {
     navigator.clipboard?.writeText(trx);
@@ -198,68 +149,11 @@ export default function PanelHistoryPage() {
         />
       </div>
 
-      {/* Sync from Upstream Panel */}
-      <Card className="p-4">
-        <div className="flex flex-col gap-3 md:flex-row md:items-end">
-          <div className="w-full md:w-44">
-            <label className="mb-1 block text-[11.5px] font-medium text-slate-600">
-              MFS Channel
-            </label>
-            <Select
-              value={syncProvider}
-              onChange={(e) => {
-                setSyncProvider(e.target.value);
-                setSyncSimId("");
-              }}
-            >
-              <option value="">All MFS</option>
-              {syncProviders.map((p) => (
-                <option key={p} value={p}>
-                  {p.toUpperCase()}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="flex-1">
-            <label className="mb-1 block text-[11.5px] font-medium text-slate-600">
-              Sync SIM / MFS Account
-            </label>
-            <Select
-              value={syncSimId}
-              onChange={(e) => setSyncSimId(e.target.value)}
-            >
-              <option value="">
-                {syncProvider ? `All active ${syncProvider.toUpperCase()} SIMs` : "All active approved SIMs"}
-              </option>
-              {filteredSyncAccounts.map((acc) => (
-                <option key={acc.id} value={String(acc.id)}>
-                  {acc.provider.toUpperCase()} · {acc.number} ({acc.account_type})
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="flex-1">
-            <label className="mb-1 block text-[11.5px] font-medium text-slate-600">
-              Optional TrxID (leave empty for latest 50)
-            </label>
-            <Input
-              value={syncTrxId}
-              onChange={(e) => setSyncTrxId(e.target.value)}
-              placeholder="e.g. DLF4UREF6C"
-            />
-          </div>
-          <Button onClick={() => void handleSync()} disabled={syncing}>
-            <Icon.Plug width={14} height={14} />
-            {syncing ? "Syncing…" : "Sync from Panel"}
-          </Button>
-        </div>
-      </Card>
-
       {/* Filters & Table */}
       <Card>
         <CardHeader
           title="Synced Panel Transactions"
-          subtitle="Checked locally first before querying /api/gateway/history"
+          subtitle="Automatically synced every minute (latest 50 per active SIM)"
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Input
@@ -326,19 +220,8 @@ export default function PanelHistoryPage() {
               title={search.trim() ? `No cached match for "${search.trim()}"` : "No cached panel history yet"}
               body={
                 search.trim()
-                  ? "Not found in local cache. Sync from the upstream panel to check live SIM history."
-                  : "Click 'Sync from Panel' above or wait for payment verifications / webhooks to populate this table."
-              }
-              action={
-                search.trim() ? (
-                  <Button
-                    variant="primary"
-                    onClick={() => void handleSync(search.trim())}
-                    disabled={syncing}
-                  >
-                    {syncing ? "Syncing…" : `Sync "${search.trim()}" from Panel`}
-                  </Button>
-                ) : undefined
+                  ? "Not found in local cached panel history."
+                  : "Background panel sync runs automatically every minute to populate this table."
               }
             />
           </div>
