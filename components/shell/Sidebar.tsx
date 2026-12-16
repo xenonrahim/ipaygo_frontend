@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { useGetUsersQuery } from "@/store/apiSlice";
+import { useGetTransactionsQuery, useGetUsersQuery } from "@/store/apiSlice";
 import { useBrand } from "@/lib/useBrand";
 import { toggleRail, toggleSidebar } from "@/store/uiSlice";
 import { logout } from "@/store/authSlice";
@@ -276,8 +276,18 @@ export function Sidebar() {
   const pendingAgentsCount = (usersData?.users ?? []).filter(
     (u) => u.role === "agent" && u.kyc_status === "pending"
   ).length;
-  const badgeCounts: Record<string, number> =
-    pendingAgentsCount > 0 ? { "/agents": pendingAgentsCount } : {};
+  const canReadTransactions =
+    Boolean(user) &&
+    (user?.role === "admin" || permissions.includes("transactions:read"));
+  const { data: pendingTxnData } = useGetTransactionsQuery(
+    { status: "pending", limit: 1, offset: 0 },
+    { skip: !canReadTransactions, pollingInterval: 30000 }
+  );
+  const pendingTxnsCount = pendingTxnData?.total ?? 0;
+  const badgeCounts: Record<string, number> = {
+    ...(pendingAgentsCount > 0 ? { "/agents": pendingAgentsCount } : {}),
+    ...(pendingTxnsCount > 0 ? { "/transactions": pendingTxnsCount } : {}),
+  };
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [flyout, setFlyout] = useState<{ group: NavGroup; top: number } | null>(null);
