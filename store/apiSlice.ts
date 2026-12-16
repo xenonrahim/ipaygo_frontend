@@ -1067,6 +1067,16 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Users", "Ledger"],
     }),
+    retryTransaction: builder.mutation<
+      { ok: boolean; message: string },
+      number
+    >({
+      query: (id) => ({
+        url: `/api/transactions/${id}/retry`,
+        method: "POST",
+      }),
+      invalidatesTags: ["Users", "Ledger"],
+    }),
     reverseTransaction: builder.mutation<TxnResult, { id: number; note?: string }>({
       query: ({ id, note }) => ({
         url: `/api/transactions/${id}/reverse`,
@@ -1852,6 +1862,7 @@ export const {
   useBulkRejectTransactionsMutation,
   useUpdateTransactionTrxIdMutation,
   useReverifyTransactionMutation,
+  useRetryTransactionMutation,
   useReverseTransactionMutation,
   useImpersonateMutation,
   useGetRolesQuery,

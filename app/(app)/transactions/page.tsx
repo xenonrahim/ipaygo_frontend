@@ -13,6 +13,7 @@ import {
   useGetUserQuery,
   useRejectTransactionMutation,
   useReverifyTransactionMutation,
+  useRetryTransactionMutation,
   useReverseTransactionMutation,
   useSubmitDraftMutation,
   useUpdateDraftMutation,
@@ -289,6 +290,7 @@ export default function TransactionsPage() {
   const [reject] = useRejectTransactionMutation();
   const [bulkReject, { isLoading: bulkRejecting }] = useBulkRejectTransactionsMutation();
   const [reverify] = useReverifyTransactionMutation();
+  const [retryTxn] = useRetryTransactionMutation();
   const [updateTrxId, { isLoading: updatingTrxId }] = useUpdateTransactionTrxIdMutation();
   const [reverse] = useReverseTransactionMutation();
   const [submitDraft] = useSubmitDraftMutation();
@@ -998,6 +1000,44 @@ export default function TransactionsPage() {
                                 disabled: busyId === t.id,
                               }
                             );
+                          }
+                          if (
+                            canReview &&
+                            t.kind === "withdrawal" &&
+                            (t.status === "processing" || t.status === "pending") &&
+                            !t.trx_id
+                          ) {
+                            items.push({
+                              label: "Retry Payout",
+                              icon: <Icon.Plug width={15} height={15} />,
+                              onClick: async () => {
+                                setBusyId(t.id);
+                                try {
+                                  const res = await retryTxn(t.id).unwrap();
+                                  dispatch(
+                                    pushToast({
+                                      tone: "info",
+                                      title: "Payout retry started",
+                                      body: res.message,
+                                    })
+                                  );
+                                } catch (err: unknown) {
+                                  const msg =
+                                    (err as { data?: { error?: string } })?.data?.error ??
+                                    "Retry failed.";
+                                  dispatch(
+                                    pushToast({
+                                      tone: "danger",
+                                      title: "Retry failed",
+                                      body: msg,
+                                    })
+                                  );
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              },
+                              disabled: busyId === t.id,
+                            });
                           }
                           if (
                             canReview &&
