@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useAppSelector } from "@/store/hooks";
 import type { MFSProvider, MFSType } from "@/store/apiSlice";
 import { useBrand } from "@/lib/useBrand";
 import { Icon, Logo } from "@/components/ui/Icons";
-import { GatewayCheckoutModal } from "@/components/ui/GatewayCheckoutModal";
+const GatewayCheckoutModal = dynamic(() => import("@/components/ui/GatewayCheckoutModal").then((m) => m.GatewayCheckoutModal), { ssr: false });
 import {
   Badge,
   Button,

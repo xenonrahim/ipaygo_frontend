@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
+import dynamic from "next/dynamic";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
@@ -17,10 +18,10 @@ import {
   useSubmitDraftMutation,
   useUpdateUserStatusMutation,
 } from "@/store/apiSlice";
-import { MoneyDrawer } from "../MoneyDrawer";
-import { EditAccountDrawer } from "../EditAccountDrawer";
-import { DeleteAccountModal } from "../DeleteAccountModal";
-import { SetPasswordModal } from "@/components/ui/SetPasswordModal";
+const MoneyDrawer = dynamic(() => import("../MoneyDrawer").then((m) => m.MoneyDrawer), { ssr: false });
+const EditAccountDrawer = dynamic(() => import("../EditAccountDrawer").then((m) => m.EditAccountDrawer), { ssr: false });
+const DeleteAccountModal = dynamic(() => import("../DeleteAccountModal").then((m) => m.DeleteAccountModal), { ssr: false });
+const SetPasswordModal = dynamic(() => import("@/components/ui/SetPasswordModal").then((m) => m.SetPasswordModal), { ssr: false });
 import { formatBytes, optimizeFileToDataUrl } from "@/lib/image";
 import { Icon } from "@/components/ui/Icons";
 import {

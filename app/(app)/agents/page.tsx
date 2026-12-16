@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
@@ -13,15 +14,15 @@ import {
   useSyncUserUpstreamMutation,
   useUpdateUserStatusMutation,
 } from "@/store/apiSlice";
-import { MoneyDrawer } from "../directory/MoneyDrawer";
-import { EditAccountDrawer } from "../directory/EditAccountDrawer";
-import { CreateAccountDrawer } from "../directory/CreateAccountDrawer";
-import { DeleteAccountModal } from "../directory/DeleteAccountModal";
-import { UserRatesModal } from "@/components/ui/UserRatesModal";
-import { UserUpstreamModal } from "@/components/ui/UserUpstreamModal";
+const MoneyDrawer = dynamic(() => import("../directory/MoneyDrawer").then((m) => m.MoneyDrawer), { ssr: false });
+const EditAccountDrawer = dynamic(() => import("../directory/EditAccountDrawer").then((m) => m.EditAccountDrawer), { ssr: false });
+const CreateAccountDrawer = dynamic(() => import("../directory/CreateAccountDrawer").then((m) => m.CreateAccountDrawer), { ssr: false });
+const DeleteAccountModal = dynamic(() => import("../directory/DeleteAccountModal").then((m) => m.DeleteAccountModal), { ssr: false });
+const UserRatesModal = dynamic(() => import("@/components/ui/UserRatesModal").then((m) => m.UserRatesModal), { ssr: false });
+const UserUpstreamModal = dynamic(() => import("@/components/ui/UserUpstreamModal").then((m) => m.UserUpstreamModal), { ssr: false });
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
-import { SetPasswordModal } from "@/components/ui/SetPasswordModal";
-import { UserActivityModal } from "@/components/ui/UserActivityModal";
+const SetPasswordModal = dynamic(() => import("@/components/ui/SetPasswordModal").then((m) => m.SetPasswordModal), { ssr: false });
+const UserActivityModal = dynamic(() => import("@/components/ui/UserActivityModal").then((m) => m.UserActivityModal), { ssr: false });
 import { Icon } from "@/components/ui/Icons";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
 import {

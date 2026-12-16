@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
 import {
@@ -20,9 +21,9 @@ import {
   type TxnKind,
   type TxnStatus,
 } from "@/store/apiSlice";
-import { RequestDrawer } from "./RequestDrawer";
-import { AddMoneyDrawer } from "./AddMoneyDrawer";
-import { TransactionDetailsDrawer } from "./TransactionDetailsDrawer";
+const RequestDrawer = dynamic(() => import("./RequestDrawer").then((m) => m.RequestDrawer), { ssr: false });
+const AddMoneyDrawer = dynamic(() => import("./AddMoneyDrawer").then((m) => m.AddMoneyDrawer), { ssr: false });
+const TransactionDetailsDrawer = dynamic(() => import("./TransactionDetailsDrawer").then((m) => m.TransactionDetailsDrawer), { ssr: false });
 import { Drawer } from "@/components/ui/Drawer";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Icon } from "@/components/ui/Icons";

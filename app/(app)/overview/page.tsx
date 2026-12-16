@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePermissions } from "@/store/hooks";
 import {
   useGetMeQuery,
@@ -23,7 +24,7 @@ import {
 import { Money } from "@/components/ui/preview";
 import { cn, formatDate, mfsTypeLabel, profilePath, roleStyle, timeAgo } from "@/lib/cn";
 import { RequestDrawer } from "../transactions/RequestDrawer";
-import { AddMoneyDrawer } from "../transactions/AddMoneyDrawer";
+const AddMoneyDrawer = dynamic(() => import("../transactions/AddMoneyDrawer").then((m) => m.AddMoneyDrawer), { ssr: false });
 
 const ROLE_ORDER = ["admin", "merchant", "partner", "agent"] as const;
 

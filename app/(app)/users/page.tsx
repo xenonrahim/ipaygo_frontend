@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useAppDispatch, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
@@ -13,9 +14,9 @@ import {
   useImpersonateMutation,
   useUpdateUserStatusMutation,
 } from "@/store/apiSlice";
-import { EditAccountDrawer } from "../directory/EditAccountDrawer";
-import { DeleteAccountModal } from "../directory/DeleteAccountModal";
-import { UserRatesModal } from "@/components/ui/UserRatesModal";
+const EditAccountDrawer = dynamic(() => import("../directory/EditAccountDrawer").then((m) => m.EditAccountDrawer), { ssr: false });
+const DeleteAccountModal = dynamic(() => import("../directory/DeleteAccountModal").then((m) => m.DeleteAccountModal), { ssr: false });
+const UserRatesModal = dynamic(() => import("@/components/ui/UserRatesModal").then((m) => m.UserRatesModal), { ssr: false });
 import { Drawer } from "@/components/ui/Drawer";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, type MenuItem } from "@/components/ui/Menu";
