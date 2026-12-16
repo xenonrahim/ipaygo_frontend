@@ -5,6 +5,7 @@ import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
 import {
   useApproveTransactionMutation,
+  useBulkRejectTransactionsMutation,
   useDeleteDraftMutation,
   useGetEnvironmentQuery,
   useGetTransactionsQuery,
@@ -260,9 +261,13 @@ export default function TransactionsPage() {
   const [draftNote, setDraftNote] = useState("");
   const [deleteDraftTarget, setDeleteDraftTarget] = useState<BalanceTransaction | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
+  const [bulkRejectReason, setBulkRejectReason] = useState("");
 
   const [approve] = useApproveTransactionMutation();
   const [reject] = useRejectTransactionMutation();
+  const [bulkReject, { isLoading: bulkRejecting }] = useBulkRejectTransactionsMutation();
   const [reverify] = useReverifyTransactionMutation();
   const [updateTrxId, { isLoading: updatingTrxId }] = useUpdateTransactionTrxIdMutation();
   const [reverse] = useReverseTransactionMutation();
@@ -632,11 +637,71 @@ export default function TransactionsPage() {
             }
           />
         ) : (
-          <div className="h-scroll max-h-[calc(100vh-260px)] min-h-[280px] overflow-auto">
+          <>
+            {canReview && selectedIds.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft bg-rose-50/70 px-4 py-2.5">
+                <span className="text-[12.5px] font-medium text-slate-800">
+                  <span className="font-semibold text-rose-700">{selectedIds.length}</span>{" "}
+                  transaction{selectedIds.length === 1 ? "" : "s"} selected
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setSelectedIds([])}
+                  >
+                    Clear
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      setBulkRejectReason("");
+                      setBulkRejectOpen(true);
+                    }}
+                  >
+                    Reject selected ({selectedIds.length})
+                  </Button>
+                </div>
+              </div>
+            )}
+            <div className="h-scroll max-h-[calc(100vh-260px)] min-h-[280px] overflow-auto">
             <table className="w-full min-w-[780px] border-collapse text-left">
               <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur">
                 <tr className="border-b border-line-soft text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-                  <th className="py-2.5 pl-4 pr-2.5">Reference</th>
+                  {canReview && (() => {
+                    const rejectableIds = pg.slice
+                      .filter((r) => r.status === "pending" || r.status === "processing")
+                      .map((r) => r.id);
+                    const allChecked =
+                      rejectableIds.length > 0 &&
+                      rejectableIds.every((id) => selectedIds.includes(id));
+                    return (
+                      <th className="w-9 py-2.5 pl-4 pr-1">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all rejectable transactions on this page"
+                          disabled={rejectableIds.length === 0}
+                          checked={allChecked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedIds((prev) =>
+                                Array.from(new Set([...prev, ...rejectableIds]))
+                              );
+                            } else {
+                              setSelectedIds((prev) =>
+                                prev.filter((id) => !rejectableIds.includes(id))
+                              );
+                            }
+                          }}
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500 disabled:opacity-40"
+                        />
+                      </th>
+                    );
+                  })()}
+                  <th className={cn("py-2.5 pr-2.5", canReview ? "pl-2" : "pl-4")}>Reference</th>
                   <th className="px-2.5 py-2.5">Account</th>
                   <th className="px-2.5 py-2.5">Type</th>
                   <th className="px-2.5 py-2.5 text-right">Amount</th>
@@ -652,9 +717,36 @@ export default function TransactionsPage() {
                   const st = STATUS_STYLE[t.status] ?? { ...UNKNOWN_STATUS, label: t.status };
                   const dimmed = t.status === "failed" || t.status === "reversed" || t.status === "cancelled";
                   const canReverse = canReview && t.status === "completed" && t.kind !== "reversal" && !t.mirror_of;
+                  const canRejectRow = t.status === "pending" || t.status === "processing";
+                  const checked = selectedIds.includes(t.id);
                   return (
-                    <tr key={t.id} className={cn("group transition-colors hover:bg-slate-50/80", dimmed && "opacity-70")}>
-                      <td className="py-2.5 pl-4 pr-2.5 align-top">
+                    <tr key={t.id} className={cn("group transition-colors hover:bg-slate-50/80", dimmed && "opacity-70", checked && "bg-rose-50/40")}>
+                      {canReview && (
+                        <td className="w-9 py-2.5 pl-4 pr-1 align-top">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${t.reference}`}
+                            disabled={!canRejectRow}
+                            checked={checked}
+                            title={
+                              canRejectRow
+                                ? `Select ${t.reference}`
+                                : "Approved or finalized transactions cannot be rejected"
+                            }
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedIds((prev) =>
+                                  prev.includes(t.id) ? prev : [...prev, t.id]
+                                );
+                              } else {
+                                setSelectedIds((prev) => prev.filter((id) => id !== t.id));
+                              }
+                            }}
+                            className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-35"
+                          />
+                        </td>
+                      )}
+                      <td className={cn("py-2.5 pr-2.5 align-top", canReview ? "pl-2" : "pl-4")}>
                         <div className="flex items-center gap-1.5 whitespace-nowrap">
                           <span className="tnum text-[12.5px] font-semibold text-slate-900">{t.reference}</span>
                           {t.mirror_of && (
@@ -926,6 +1018,7 @@ export default function TransactionsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
 
         <Pagination {...pg} onChange={pg.setPage} unit="transactions" />
@@ -1121,6 +1214,74 @@ export default function TransactionsPage() {
             </Button>
             <Button type="submit" variant="danger" className="flex-1">
               Confirm reject
+            </Button>
+          </div>
+        </form>
+      </Drawer>
+
+      <Drawer
+        open={bulkRejectOpen}
+        onClose={() => setBulkRejectOpen(false)}
+        title={`Bulk reject · ${selectedIds.length} transaction${selectedIds.length === 1 ? "" : "s"}`}
+        subtitle="Only pending and processing transactions will be rejected. Approved (completed) transactions are never affected."
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (selectedIds.length === 0) return;
+            try {
+              const res = await bulkReject({
+                ids: selectedIds,
+                reason: bulkRejectReason.trim() || undefined,
+              }).unwrap();
+              dispatch(
+                pushToast({
+                  tone: res.rejected > 0 ? "warning" : "info",
+                  title: `Rejected ${res.rejected} transaction${res.rejected === 1 ? "" : "s"}`,
+                  body:
+                    res.skipped > 0
+                      ? `${res.skipped} skipped (already completed or finalized).`
+                      : undefined,
+                })
+              );
+              setSelectedIds([]);
+              setBulkRejectOpen(false);
+            } catch (err: unknown) {
+              const ex = err as { data?: { error?: string } };
+              dispatch(
+                pushToast({
+                  tone: "danger",
+                  title: "Bulk reject failed",
+                  body: ex?.data?.error ?? "Rejected.",
+                })
+              );
+            }
+          }}
+          className="space-y-4"
+        >
+          <Field label="Rejection reason" hint="optional — applies to all selected">
+            <Input
+              value={bulkRejectReason}
+              onChange={(e) => setBulkRejectReason(e.target.value)}
+              placeholder="e.g. Abandoned checkout / invalid TrxID"
+            />
+          </Field>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setBulkRejectOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="danger"
+              className="flex-1"
+              loading={bulkRejecting}
+            >
+              Confirm reject ({selectedIds.length})
             </Button>
           </div>
         </form>

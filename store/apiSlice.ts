@@ -1019,6 +1019,17 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Users", "Ledger"],
     }),
+    bulkRejectTransactions: builder.mutation<
+      { ok: boolean; rejected: number; skipped: number },
+      { ids: number[]; reason?: string }
+    >({
+      query: (body) => ({
+        url: "/api/transactions/bulk-reject",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Users", "Ledger"],
+    }),
     updateTransactionTrxId: builder.mutation<
       { ok: boolean; trx_id: string; status: string },
       { id: number; trx_id: string }
@@ -1813,6 +1824,7 @@ export const {
   useCancelTransactionMutation,
   useApproveTransactionMutation,
   useRejectTransactionMutation,
+  useBulkRejectTransactionsMutation,
   useUpdateTransactionTrxIdMutation,
   useReverifyTransactionMutation,
   useReverseTransactionMutation,
