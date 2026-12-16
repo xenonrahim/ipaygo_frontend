@@ -323,6 +323,46 @@ export function TransactionDetailsDrawer({
             {t.reversal_of && <DetailRow label="Reversal Of" value={`#${t.reversal_of}`} mono />}
             {t.linked_id && <DetailRow label="Linked Txn" value={`#${t.linked_id}`} mono />}
           </Section>
+
+          {data?.upstream && (
+            <Section title="Upstream API Trace">
+              <DetailRow
+                label="HTTP Status"
+                value={data.upstream.http_status > 0 ? `HTTP ${data.upstream.http_status}` : "NET ERR"}
+                mono
+              />
+              {data.upstream.curl && (
+                <div className="px-3.5 py-2.5">
+                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    cURL
+                  </p>
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] text-sky-300">
+                    {data.upstream.curl}
+                  </pre>
+                </div>
+              )}
+              {data.upstream.request_body && (
+                <div className="px-3.5 py-2.5">
+                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Request Body
+                  </p>
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200">
+                    {data.upstream.request_body}
+                  </pre>
+                </div>
+              )}
+              {data.upstream.response_body && (
+                <div className="px-3.5 py-2.5">
+                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Response Body
+                  </p>
+                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] text-emerald-300">
+                    {data.upstream.response_body}
+                  </pre>
+                </div>
+              )}
+            </Section>
+          )}
         </div>
       )}
     </Drawer>

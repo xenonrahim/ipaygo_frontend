@@ -621,10 +621,18 @@ export interface TransactionGeoDetail {
   isp?: string;
 }
 
+export interface TransactionUpstreamTrace {
+  http_status: number;
+  curl: string;
+  request_body: string;
+  response_body: string;
+}
+
 export interface TransactionDetailsResponse {
   transaction: BalanceTransaction;
   session?: TransactionSessionDetail;
   geo?: TransactionGeoDetail;
+  upstream?: TransactionUpstreamTrace;
 }
 
 export interface TxnTotals {
