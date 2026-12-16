@@ -95,11 +95,12 @@ export default function PanelHistoryPage() {
   const outgoingCount = entries.filter((e) => isOutgoing(e.direction)).length;
   const pageVolume = entries.reduce((sum, e) => sum + (e.amount || 0), 0);
 
-  const handleSync = async () => {
+  const handleSync = async (overrideTrxId?: string) => {
+    const trx = (overrideTrxId ?? syncTrxId).trim();
     try {
       const res = await syncHistory({
         mfs_account_id: syncSimId ? Number(syncSimId) : 0,
-        trxid: syncTrxId.trim() || undefined,
+        trxid: trx || undefined,
         limit: 50,
       }).unwrap();
       dispatch(
@@ -109,6 +110,9 @@ export default function PanelHistoryPage() {
           body: `Fetched ${res.synced_count} item(s) across ${res.accounts_synced} SIM(s) and saved to local cache.`,
         })
       );
+      if (trx) {
+        setSearch(trx);
+      }
       setPage(1);
       refetch();
     } catch (err: unknown) {
@@ -215,7 +219,7 @@ export default function PanelHistoryPage() {
               placeholder="e.g. DLF4UREF6C"
             />
           </div>
-          <Button onClick={handleSync} disabled={syncing}>
+          <Button onClick={() => void handleSync()} disabled={syncing}>
             <Icon.Plug width={14} height={14} />
             {syncing ? "Syncing…" : "Sync from Panel"}
           </Button>
@@ -290,8 +294,23 @@ export default function PanelHistoryPage() {
           <div className="p-6">
             <EmptyState
               icon={<Icon.Doc width={20} height={20} />}
-              title="No cached panel history yet"
-              body="Click 'Sync from Panel' above or wait for payment verifications / webhooks to populate this table."
+              title={search.trim() ? `No cached match for "${search.trim()}"` : "No cached panel history yet"}
+              body={
+                search.trim()
+                  ? "Not found in local cache. Sync from the upstream panel to check live SIM history."
+                  : "Click 'Sync from Panel' above or wait for payment verifications / webhooks to populate this table."
+              }
+              action={
+                search.trim() ? (
+                  <Button
+                    variant="primary"
+                    onClick={() => void handleSync(search.trim())}
+                    disabled={syncing}
+                  >
+                    {syncing ? "Syncing…" : `Sync "${search.trim()}" from Panel`}
+                  </Button>
+                ) : undefined
+              }
             />
           </div>
         ) : (
