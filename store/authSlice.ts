@@ -69,6 +69,25 @@ const initialState: AuthState = {
 
 const STORAGE_KEY = "new_gateway_auth";
 
+export function getTokenExpiryMs(token: string | null | undefined): number | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
+    return typeof payload.exp === "number" ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isTokenExpired(token: string | null | undefined, nowMs = Date.now()): boolean {
+  const expMs = getTokenExpiryMs(token);
+  return expMs !== null && expMs <= nowMs;
+}
+
 function persist(state: AuthState) {
   if (typeof window === "undefined") return;
   localStorage.setItem(
@@ -126,6 +145,16 @@ const authSlice = createSlice({
     /** Return to the admin's own session. */
     stopImpersonation: (state) => {
       if (state.impersonator) {
+        if (isTokenExpired(state.impersonator.token)) {
+          state.token = null;
+          state.user = null;
+          state.permissions = [];
+          state.impersonator = null;
+          if (typeof window !== "undefined") {
+            localStorage.removeItem(STORAGE_KEY);
+          }
+          return;
+        }
         state.token = state.impersonator.token;
         state.user = state.impersonator.user;
         state.permissions = state.impersonator.permissions;
@@ -140,10 +169,21 @@ const authSlice = createSlice({
         if (raw) {
           try {
             const parsed = JSON.parse(raw);
-            state.token = parsed.token ?? null;
-            state.user = parsed.user ?? null;
-            state.permissions = Array.isArray(parsed.permissions) ? parsed.permissions : [];
-            state.impersonator = parsed.impersonator ?? null;
+            if (!parsed.token || isTokenExpired(parsed.token)) {
+              localStorage.removeItem(STORAGE_KEY);
+              state.token = null;
+              state.user = null;
+              state.permissions = [];
+              state.impersonator = null;
+            } else {
+              state.token = parsed.token;
+              state.user = parsed.user ?? null;
+              state.permissions = Array.isArray(parsed.permissions) ? parsed.permissions : [];
+              state.impersonator =
+                parsed.impersonator && !isTokenExpired(parsed.impersonator.token)
+                  ? parsed.impersonator
+                  : null;
+            }
           } catch {
             localStorage.removeItem(STORAGE_KEY);
             state.token = null;

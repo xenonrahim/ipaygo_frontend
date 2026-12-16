@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { syncSession } from "@/store/authSlice";
-import { apiSlice, useGetMeQuery } from "@/store/apiSlice";
+import { getTokenExpiryMs, logout, syncSession, updateToken } from "@/store/authSlice";
+import { apiSlice, useGetMeQuery, useRefreshSessionMutation } from "@/store/apiSlice";
 import { AppShell } from "@/components/shell/AppShell";
 import { SplashScreen } from "@/components/shell/SplashScreen";
+
+const REFRESH_IF_REMAINING_MS = 30 * 60 * 1000;
+const SESSION_CHECK_INTERVAL_MS = 60 * 1000;
 
 export function AuthenticatedShell({
   children,
@@ -17,6 +20,8 @@ export function AuthenticatedShell({
   const pathname = usePathname();
   const dispatch = useAppDispatch();
   const { token, user, hydrated } = useAppSelector((s) => s.auth);
+  const [refreshSession] = useRefreshSessionMutation();
+  const refreshingRef = useRef(false);
 
   const {
     data: meData,
@@ -26,6 +31,56 @@ export function AuthenticatedShell({
   } = useGetMeQuery(undefined, {
     skip: !hydrated || !token,
   });
+
+  useEffect(() => {
+    if (!hydrated || !token) return;
+
+    const maybeRefresh = async () => {
+      const expMs = getTokenExpiryMs(token);
+      if (expMs === null) return;
+      const remaining = expMs - Date.now();
+      if (remaining <= 0) {
+        dispatch(logout());
+        return;
+      }
+      if (remaining > REFRESH_IF_REMAINING_MS || refreshingRef.current) return;
+
+      refreshingRef.current = true;
+      try {
+        const session = await refreshSession().unwrap();
+        if (session?.token) {
+          dispatch(updateToken(session.token));
+          dispatch(syncSession({ user: session.user, permissions: session.permissions }));
+        }
+      } catch {
+        // 401 is handled by baseQueryWithAuth; transient errors retry on next tick.
+      } finally {
+        refreshingRef.current = false;
+      }
+    };
+
+    void maybeRefresh();
+    const timer = setInterval(() => {
+      void maybeRefresh();
+    }, SESSION_CHECK_INTERVAL_MS);
+
+    const onFocus = () => {
+      void maybeRefresh();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void maybeRefresh();
+      }
+    };
+
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [hydrated, token, refreshSession, dispatch]);
 
   useEffect(() => {
     if (!hydrated || !token) return;

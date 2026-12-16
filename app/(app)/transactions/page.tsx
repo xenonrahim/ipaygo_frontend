@@ -21,6 +21,7 @@ import {
 } from "@/store/apiSlice";
 import { RequestDrawer } from "./RequestDrawer";
 import { AddMoneyDrawer } from "./AddMoneyDrawer";
+import { TransactionDetailsDrawer } from "./TransactionDetailsDrawer";
 import { Drawer } from "@/components/ui/Drawer";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Icon } from "@/components/ui/Icons";
@@ -106,6 +107,7 @@ export default function TransactionsPage() {
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [cacheReady, setCacheReady] = useState(false);
+  const [detailsTarget, setDetailsTarget] = useState<BalanceTransaction | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query.trim()), 300);
@@ -790,7 +792,13 @@ export default function TransactionsPage() {
                       </td>
                       <td className="py-2.5 pl-2.5 pr-4 text-right align-top">
                         {(() => {
-                          const items: MenuItem[] = [];
+                          const items: MenuItem[] = [
+                            {
+                              label: "View details",
+                              icon: <Icon.Eye width={15} height={15} />,
+                              onClick: () => setDetailsTarget(t),
+                            },
+                          ];
                           if (t.status === "draft" && canManageDrafts) {
                             items.push(
                               {
@@ -925,6 +933,7 @@ export default function TransactionsPage() {
 
       {canCreate && <RequestDrawer open={requestOpen} onClose={() => setRequestOpen(false)} />}
       {canCreate && <AddMoneyDrawer open={addMoneyOpen} onClose={() => setAddMoneyOpen(false)} />}
+      <TransactionDetailsDrawer txn={detailsTarget} onClose={() => setDetailsTarget(null)} />
 
       <Drawer
         open={approveTarget !== null}

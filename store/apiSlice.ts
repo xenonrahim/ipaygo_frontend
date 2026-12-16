@@ -583,6 +583,48 @@ export interface TxnFilter {
 }
 
 /** Totals for the rows a filter matched. */
+export interface TransactionSessionDetail {
+  id: number;
+  token: string;
+  merchant_id: number;
+  merchant_name: string;
+  transaction_id: number;
+  reference: string;
+  amount: number;
+  method: string;
+  mfs_type: string;
+  method_locked: boolean;
+  mfs_number: string;
+  from_number: string;
+  trx_id: string;
+  status: string;
+  client_ip: string;
+  client_country?: string;
+  user_agent?: string;
+  note?: string;
+  redirect_url?: string;
+  success_url?: string;
+  expires_at?: string | null;
+  test_mode: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TransactionGeoDetail {
+  ip: string;
+  country?: string;
+  country_code?: string;
+  region?: string;
+  city?: string;
+  isp?: string;
+}
+
+export interface TransactionDetailsResponse {
+  transaction: BalanceTransaction;
+  session?: TransactionSessionDetail;
+  geo?: TransactionGeoDetail;
+}
+
 export interface TxnTotals {
   count: number;
   credit_amount: number;
@@ -781,6 +823,12 @@ export const apiSlice = createApi({
       query: () => "/api/auth/me",
       providesTags: ["Me"],
     }),
+    refreshSession: builder.mutation<LoginResponse, void>({
+      query: () => ({
+        url: "/api/auth/refresh",
+        method: "POST",
+      }),
+    }),
     getMyCharges: builder.query<
       {
         charges: Array<
@@ -899,6 +947,10 @@ export const apiSlice = createApi({
     }),
     getTransactions: builder.query<TxnPage, TxnFilter | void>({
       query: (params) => `/api/transactions${txnQuery(params)}`,
+      providesTags: ["Ledger"],
+    }),
+    getTransactionDetails: builder.query<TransactionDetailsResponse, number>({
+      query: (id) => `/api/transactions/${id}/details`,
       providesTags: ["Ledger"],
     }),
     requestDeposit: builder.mutation<TxnResult, MoveInput>({
@@ -1721,6 +1773,7 @@ export const {
   useResetPasswordMutation,
   useReviewKYCMutation,
   useGetMeQuery,
+  useRefreshSessionMutation,
   useGetMyChargesQuery,
   useGetUsersQuery,
   useCreateUserMutation,
@@ -1735,6 +1788,7 @@ export const {
   useAdjustBalanceMutation,
   useSetCreditLimitMutation,
   useGetTransactionsQuery,
+  useGetTransactionDetailsQuery,
   useGetUserTransactionsQuery,
   useGetMFSProvidersQuery,
   useUpsertMFSProviderMutation,
