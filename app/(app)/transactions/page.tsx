@@ -175,7 +175,7 @@ export default function TransactionsPage() {
   const { data, isLoading, refetch } = useGetTransactionsQuery(
     {
       limit: 200,
-      ...(debouncedQuery ? { search: debouncedQuery } : {}),
+      ...(debouncedQuery ? { q: debouncedQuery } : {}),
     },
     { skip: !canRead }
   );

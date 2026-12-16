@@ -283,6 +283,8 @@ export interface EnvironmentConfig {
   requireAggregatorOnline?: boolean;
   trxEditEnabled?: boolean;
   trxEditDelayMinutes?: number;
+  panelHistorySyncIntervalSeconds?: number;
+  trxVerifyDelaySeconds?: number;
 }
 
 export interface PaymentSession {

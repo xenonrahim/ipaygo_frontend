@@ -83,6 +83,9 @@ export default function SystemSettingsPage() {
   const [activeTab, setActiveTab] = useState<"general" | "trx_rules">("general");
   const [trxDelayDraft, setTrxDelayDraft] = useState<string | null>(null);
   const [savingTrxRules, setSavingTrxRules] = useState(false);
+  const [syncIntervalDraft, setSyncIntervalDraft] = useState<string | null>(null);
+  const [verifyDelayDraft, setVerifyDelayDraft] = useState<string | null>(null);
+  const [savingSyncRules, setSavingSyncRules] = useState(false);
   const smtp = useMemo(
     () => smtpOverride ?? smtpData?.smtp ?? DEFAULT_SMTP,
     [smtpOverride, smtpData]
@@ -358,6 +361,85 @@ export default function SystemSettingsPage() {
                 </Button>
               </form>
             </div>
+          </Card>
+
+          <Card>
+            <div className="border-b border-line-soft px-5 py-4">
+              <div className="text-[14px] font-semibold text-slate-900">Upstream History Sync &amp; Verification</div>
+              <p className="mt-0.5 text-[12px] text-slate-500">
+                Control how often the background sync fetches the latest 50 SIM history entries and how long live TrxID verification waits before querying upstream once.
+              </p>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const current = envData?.environment ?? { maintenance: false, testMode: true };
+                const rawInterval = syncIntervalDraft ?? String(current.panelHistorySyncIntervalSeconds ?? 60);
+                const rawDelay = verifyDelayDraft ?? String(current.trxVerifyDelaySeconds ?? 10);
+                const syncSecs = Math.min(3600, Math.max(15, Math.floor(Number(rawInterval) || 60)));
+                const verifySecs = Math.min(120, Math.max(0, Math.floor(Number(rawDelay) || 0)));
+                setSavingSyncRules(true);
+                try {
+                  await saveEnvironment({
+                    ...current,
+                    panelHistorySyncIntervalSeconds: syncSecs,
+                    trxVerifyDelaySeconds: verifySecs,
+                  }).unwrap();
+                  setSyncIntervalDraft(null);
+                  setVerifyDelayDraft(null);
+                  dispatch(
+                    pushToast({
+                      tone: "success",
+                      title: "History sync settings saved",
+                      body: `Panel sync every ${syncSecs}s · TrxID verify delay ${verifySecs}s.`,
+                    })
+                  );
+                } catch {
+                  dispatch(pushToast({ tone: "danger", title: "Failed to save history sync settings" }));
+                } finally {
+                  setSavingSyncRules(false);
+                }
+              }}
+              className="flex flex-wrap items-end justify-between gap-4 px-5 py-4"
+            >
+              <div className="flex flex-wrap gap-5 flex-1">
+                <Field
+                  label="Panel History Sync Interval (Seconds)"
+                  hint="Default: 60s (min 15s, max 3600s)"
+                >
+                  <Input
+                    type="number"
+                    min={15}
+                    max={3600}
+                    value={
+                      syncIntervalDraft ??
+                      String(envData?.environment?.panelHistorySyncIntervalSeconds ?? 60)
+                    }
+                    onChange={(e) => setSyncIntervalDraft(e.target.value)}
+                    className="w-40 font-mono"
+                  />
+                </Field>
+                <Field
+                  label="TrxID Verification Delay (Seconds)"
+                  hint="Default: 10s (0 = immediate, max 120s)"
+                >
+                  <Input
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={
+                      verifyDelayDraft ??
+                      String(envData?.environment?.trxVerifyDelaySeconds ?? 10)
+                    }
+                    onChange={(e) => setVerifyDelayDraft(e.target.value)}
+                    className="w-40 font-mono"
+                  />
+                </Field>
+              </div>
+              <Button type="submit" variant="primary" loading={savingSyncRules}>
+                Save Sync Rules
+              </Button>
+            </form>
           </Card>
         </div>
       ) : (
