@@ -685,6 +685,7 @@ export const API_BASE_URL = baseUrl;
 const rawBaseQuery = fetchBaseQuery({
   baseUrl,
   cache: "no-store",
+  timeout: 15000,
   prepareHeaders: (headers, { getState }) => {
     const token = (getState() as RootState).auth.token;
     if (token) {
@@ -694,12 +695,24 @@ const rawBaseQuery = fetchBaseQuery({
   },
 });
 
+const isTransientError = (err: FetchBaseQueryError | undefined) => {
+  if (!err) return false;
+  if (err.status === "FETCH_ERROR" || err.status === "TIMEOUT_ERROR") return true;
+  return typeof err.status === "number" && (err.status === 502 || err.status === 503 || err.status === 504);
+};
+
 const baseQueryWithAuth: BaseQueryFn<
   string | FetchArgs,
   unknown,
   FetchBaseQueryError
 > = async (args, api, extraOptions) => {
-  const result = await rawBaseQuery(args, api, extraOptions);
+  const method = typeof args === "string" ? "GET" : (args.method ?? "GET").toUpperCase();
+  const maxRetries = method === "GET" ? 2 : 0;
+  let result = await rawBaseQuery(args, api, extraOptions);
+  for (let attempt = 0; attempt < maxRetries && isTransientError(result.error); attempt++) {
+    await new Promise((r) => setTimeout(r, attempt === 0 ? 600 : 1500));
+    result = await rawBaseQuery(args, api, extraOptions);
+  }
   const url = typeof args === "string" ? args : args.url;
   if (result.error && result.error.status === 401 && !url.includes("/api/auth/login")) {
     api.dispatch(logout());
@@ -712,6 +725,7 @@ export const apiSlice = createApi({
   baseQuery: baseQueryWithAuth,
   refetchOnMountOrArgChange: true,
   refetchOnFocus: true,
+  refetchOnReconnect: true,
   tagTypes: ["Users", "Roles", "Me", "Ledger", "MFS", "MFSProviders", "Charges", "Settings", "Gateway", "Developer", "BrandSettings", "Notices", "UserNotifications", "SMTP"],
   endpoints: (builder) => ({
     getHealth: builder.query<{ status: string; database?: string }, void>({

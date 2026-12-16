@@ -172,7 +172,7 @@ export default function TransactionsPage() {
     }
   }, [cacheReady, statusF, kind, txnType, roleF, methodF, accountF, dateFrom, dateTo, query]);
 
-  const { data, isLoading, refetch } = useGetTransactionsQuery(
+  const { data, isLoading, isError, refetch } = useGetTransactionsQuery(
     {
       limit: 200,
       ...(debouncedQuery ? { q: debouncedQuery } : {}),
@@ -192,12 +192,19 @@ export default function TransactionsPage() {
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let closedByUser = false;
+    let hasOpened = false;
 
     const connect = () => {
       try {
         // Browsers cannot send an Authorization header on WebSockets, so the
         // session token travels as the subprotocol (kept out of URLs and logs).
         ws = new WebSocket(wsUrl, ["bearer", sessionToken]);
+        ws.onopen = () => {
+          if (hasOpened) {
+            refetch();
+          }
+          hasOpened = true;
+        };
         ws.onmessage = (ev) => {
           try {
             const msg = JSON.parse(ev.data) as { type?: string };
@@ -629,6 +636,17 @@ export default function TransactionsPage() {
               <Skeleton key={i} className="h-12 w-full" />
             ))}
           </div>
+        ) : isError && !data ? (
+          <EmptyState
+            icon={<Icon.Alert width={20} height={20} />}
+            title="Connection interrupted"
+            body="Could not load transactions from the backend. Check your connection and retry."
+            action={
+              <Button variant="primary" onClick={() => refetch()}>
+                Retry
+              </Button>
+            }
+          />
         ) : pg.total === 0 ? (
           <EmptyState
             icon={<Icon.Receipt width={20} height={20} />}

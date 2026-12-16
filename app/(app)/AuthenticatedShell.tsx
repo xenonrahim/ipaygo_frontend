@@ -141,14 +141,16 @@ export function AuthenticatedShell({
   }, [hydrated, token, pathname, router]);
 
   useEffect(() => {
-    if (hydrated && token && meError && !meData) {
-      router.replace("/");
-    }
-  }, [hydrated, token, meError, meData, router]);
+    if (!hydrated || !token || !meError || meData) return;
+    const t = setInterval(() => {
+      void refetchMe();
+    }, 5000);
+    return () => clearInterval(t);
+  }, [hydrated, token, meError, meData, refetchMe]);
 
   if (!hydrated) return <SplashScreen />;
   if (!token || !user) return <SplashScreen label="Redirecting to sign in" />;
-  if (meError && !meData) return <SplashScreen label="Backend not connected" />;
+  if (meError && !meData) return <SplashScreen label="Reconnecting to backend…" />;
   if (meLoading && !meData) return <SplashScreen label="Connecting to backend" />;
 
   return <AppShell>{children}</AppShell>;
