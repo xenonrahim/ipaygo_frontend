@@ -264,6 +264,18 @@ export default function TransactionsPage() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
   const [bulkRejectReason, setBulkRejectReason] = useState("");
+  const [copiedTrxId, setCopiedTrxId] = useState<number | null>(null);
+
+  const copyTrxId = async (txnId: number, trxId: string) => {
+    try {
+      await navigator.clipboard?.writeText(trxId);
+      setCopiedTrxId(txnId);
+      dispatch(pushToast({ tone: "success", title: "TrxID copied", body: trxId }));
+      setTimeout(() => setCopiedTrxId((prev) => (prev === txnId ? null : prev)), 1500);
+    } catch {
+      dispatch(pushToast({ tone: "danger", title: "Copy failed", body: "Clipboard permission denied." }));
+    }
+  };
 
   const [approve] = useApproveTransactionMutation();
   const [reject] = useRejectTransactionMutation();
@@ -771,10 +783,20 @@ export default function TransactionsPage() {
                         {(t.trx_id || t.from_number) && (
                           <div className="mt-1 flex flex-wrap items-center gap-1">
                             {t.trx_id && (
-                              <div className="inline-flex items-center gap-1 rounded bg-brand-50/70 px-1.5 py-0.5 text-[10.5px] ring-1 ring-inset ring-brand-600/15">
+                              <button
+                                type="button"
+                                onClick={() => void copyTrxId(t.id, t.trx_id!)}
+                                title="Copy TrxID"
+                                className="inline-flex items-center gap-1 rounded bg-brand-50/70 px-1.5 py-0.5 text-[10.5px] ring-1 ring-inset ring-brand-600/15 transition-colors hover:bg-brand-100/80 active:scale-[0.98]"
+                              >
                                 <span className="font-medium text-brand-700">TrxID</span>
                                 <span className="font-mono font-semibold text-slate-900">{t.trx_id}</span>
-                              </div>
+                                {copiedTrxId === t.id ? (
+                                  <Icon.Check width={11} height={11} className="text-emerald-600" />
+                                ) : (
+                                  <Icon.Copy width={11} height={11} className="text-brand-600/70" />
+                                )}
+                              </button>
                             )}
                             {t.from_number && (
                               <div className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] ring-1 ring-inset ring-slate-200">
@@ -890,6 +912,15 @@ export default function TransactionsPage() {
                               icon: <Icon.Eye width={15} height={15} />,
                               onClick: () => setDetailsTarget(t),
                             },
+                            ...(t.trx_id
+                              ? [
+                                  {
+                                    label: "Copy TrxID",
+                                    icon: <Icon.Copy width={15} height={15} />,
+                                    onClick: () => void copyTrxId(t.id, t.trx_id!),
+                                  },
+                                ]
+                              : []),
                           ];
                           if (t.status === "draft" && canManageDrafts) {
                             items.push(

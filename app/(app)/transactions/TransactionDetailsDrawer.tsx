@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { Drawer } from "@/components/ui/Drawer";
+import { Icon } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/primitives";
 import { Money } from "@/components/ui/preview";
 import {
@@ -78,6 +80,7 @@ export function TransactionDetailsDrawer({
   txn: BalanceTransaction | null;
   onClose: () => void;
 }) {
+  const [copiedTrx, setCopiedTrx] = useState(false);
   const { data, isLoading } = useGetTransactionDetailsQuery(txn?.id ?? 0, {
     skip: !txn,
   });
@@ -86,6 +89,7 @@ export function TransactionDetailsDrawer({
   const sess = data?.session;
   const geo = data?.geo;
   const st = t ? STATUS_STYLE[t.status] ?? STATUS_STYLE.pending : STATUS_STYLE.pending;
+  const trxValue = t?.trx_id || sess?.trx_id || "";
 
   const countryCode = geo?.country_code || sess?.client_country || "";
   const countryName = geo?.country || countryCode || "";
@@ -201,13 +205,37 @@ export function TransactionDetailsDrawer({
             <DetailRow
               label="TrxID"
               value={
-                t.trx_id || sess?.trx_id ? (
-                  t.trx_id || sess?.trx_id
+                trxValue ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>{trxValue}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard?.writeText(trxValue);
+                        setCopiedTrx(true);
+                        setTimeout(() => setCopiedTrx(false), 1500);
+                      }}
+                      title="Copy TrxID"
+                      className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 hover:bg-slate-100"
+                    >
+                      {copiedTrx ? (
+                        <>
+                          <Icon.Check width={11} height={11} className="text-emerald-600" />
+                          <span className="text-emerald-700">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Icon.Copy width={11} height={11} />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </span>
                 ) : (
                   <span className="text-slate-400">Not submitted</span>
                 )
               }
-              mono={Boolean(t.trx_id || sess?.trx_id)}
+              mono={Boolean(trxValue)}
             />
             {sess && (
               <>
