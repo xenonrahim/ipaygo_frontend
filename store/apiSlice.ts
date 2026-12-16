@@ -1556,8 +1556,17 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Gateway"],
     }),
-    getUpstreamErrorLogs: builder.query<{ logs: UpstreamErrorLog[] }, void>({
-      query: () => "/api/gateway/error-logs",
+    getUpstreamErrorLogs: builder.query<
+      { logs: UpstreamErrorLog[]; total?: number; page?: number; limit?: number },
+      { page?: number; limit?: number } | void
+    >({
+      query: (params) => {
+        const search = new URLSearchParams();
+        if (params?.page) search.set("page", String(params.page));
+        if (params?.limit) search.set("limit", String(params.limit));
+        const qs = search.toString();
+        return qs ? `/api/gateway/error-logs?${qs}` : "/api/gateway/error-logs";
+      },
       providesTags: ["Gateway"],
     }),
     deleteUpstreamErrorLog: builder.mutation<{ ok: boolean }, number>({

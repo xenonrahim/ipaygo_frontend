@@ -147,11 +147,15 @@ export default function GatewayPage() {
   const [updateAggregator, { isLoading: updating }] = useUpdateAggregatorMutation();
   const [deleteAggregator] = useDeleteAggregatorMutation();
   const [testAggregator, { isLoading: testingAgg }] = useTestAggregatorMutation();
+  const [logPage, setLogPage] = useState(1);
+  const logLimit = 20;
   const {
     data: errorLogsData,
     isFetching: loadingErrorLogs,
     refetch: refetchErrorLogs,
-  } = useGetUpstreamErrorLogsQuery(undefined, { skip: !isAdmin });
+  } = useGetUpstreamErrorLogsQuery({ page: logPage, limit: logLimit }, { skip: !isAdmin });
+  const errorLogsTotal = errorLogsData?.total ?? errorLogsData?.logs?.length ?? 0;
+  const errorLogsTotalPages = Math.max(1, Math.ceil(errorLogsTotal / logLimit));
   const [deleteErrorLog] = useDeleteUpstreamErrorLogMutation();
   const [clearErrorLogs, { isLoading: clearingErrorLogs }] = useClearUpstreamErrorLogsMutation();
   const [expandedLogId, setExpandedLogId] = useState<number | null>(null);
@@ -754,6 +758,7 @@ export default function GatewayPage() {
                   onClick={async () => {
                     await clearErrorLogs().unwrap();
                     setExpandedLogId(null);
+                    setLogPage(1);
                     dispatch(pushToast({ tone: "info", title: "Upstream logs cleared" }));
                   }}
                 >
@@ -864,6 +869,39 @@ export default function GatewayPage() {
                 </div>
               );
             })}
+          </div>
+        )}
+        {errorLogsTotal > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-4 py-3 text-[12px] text-slate-500">
+            <span>
+              Page {logPage} of {errorLogsTotalPages} · {errorLogsTotal} call(s) in last 30 mins
+            </span>
+            {errorLogsTotalPages > 1 && (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={logPage <= 1 || loadingErrorLogs}
+                  onClick={() => {
+                    setExpandedLogId(null);
+                    setLogPage((p) => Math.max(1, p - 1));
+                  }}
+                >
+                  Previous
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={logPage >= errorLogsTotalPages || loadingErrorLogs}
+                  onClick={() => {
+                    setExpandedLogId(null);
+                    setLogPage((p) => Math.min(errorLogsTotalPages, p + 1));
+                  }}
+                >
+                  Next
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </Card>
