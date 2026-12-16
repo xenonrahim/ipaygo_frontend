@@ -250,6 +250,8 @@ export default function TransactionsPage() {
   const [addMoneyOpen, setAddMoneyOpen] = useState(false);
   const [approveTarget, setApproveTarget] = useState<BalanceTransaction | null>(null);
   const [approveNote, setApproveNote] = useState("");
+  const [approveFromNumber, setApproveFromNumber] = useState("");
+  const [approveTrxId, setApproveTrxId] = useState("");
   const [rejectTarget, setRejectTarget] = useState<BalanceTransaction | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [editTrxTarget, setEditTrxTarget] = useState<BalanceTransaction | null>(null);
@@ -985,6 +987,8 @@ export default function TransactionsPage() {
                                 icon: <Icon.Check width={15} height={15} />,
                                 onClick: () => {
                                   setApproveNote("");
+                                  setApproveFromNumber(t.from_number ?? "");
+                                  setApproveTrxId(t.trx_id ?? "");
                                   setApproveTarget(t);
                                 },
                                 disabled: busyId === t.id,
@@ -1139,10 +1143,22 @@ export default function TransactionsPage() {
               e.preventDefault();
               const target = approveTarget;
               const noteVal = approveNote.trim();
+              const fromVal = approveFromNumber.trim();
+              const trxVal = approveTrxId.trim();
               setApproveTarget(null);
               await act(
                 target,
-                () => approve(noteVal ? { id: target.id, note: noteVal } : target.id).unwrap(),
+                () =>
+                  approve(
+                    noteVal || fromVal || trxVal
+                      ? {
+                          id: target.id,
+                          note: noteVal || undefined,
+                          from_number: fromVal || undefined,
+                          trx_id: trxVal || undefined,
+                        }
+                      : target.id
+                  ).unwrap(),
                 "Approved",
                 "success"
               );
@@ -1244,6 +1260,25 @@ export default function TransactionsPage() {
                 </div>
               )}
             </div>
+
+            {approveTarget.kind === "withdrawal" && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="From Number" hint="sender SIM (optional)">
+                  <Input
+                    value={approveFromNumber}
+                    onChange={(e) => setApproveFromNumber(e.target.value)}
+                    placeholder="e.g. 01603847437"
+                  />
+                </Field>
+                <Field label="TrxID" hint="optional">
+                  <Input
+                    value={approveTrxId}
+                    onChange={(e) => setApproveTrxId(e.target.value)}
+                    placeholder="e.g. 76HTSV2J"
+                  />
+                </Field>
+              </div>
+            )}
 
             <Field label="Approval note" hint="optional">
               <Input

@@ -1020,10 +1020,18 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Users", "Ledger"],
     }),
-    approveTransaction: builder.mutation<TxnResult, number | { id: number; note?: string }>({
+    approveTransaction: builder.mutation<
+      TxnResult,
+      number | { id: number; note?: string; from_number?: string; trx_id?: string }
+    >({
       query: (arg) => {
-        const { id, note } = typeof arg === "number" ? { id: arg, note: undefined } : arg;
-        return { url: `/api/transactions/${id}/approve`, method: "POST", body: { note } };
+        const { id, note, from_number, trx_id } =
+          typeof arg === "number" ? { id: arg, note: undefined, from_number: undefined, trx_id: undefined } : arg;
+        return {
+          url: `/api/transactions/${id}/approve`,
+          method: "POST",
+          body: { note, from_number, trx_id },
+        };
       },
       invalidatesTags: ["Users", "Ledger"],
     }),
