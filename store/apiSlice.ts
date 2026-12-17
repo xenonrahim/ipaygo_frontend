@@ -537,6 +537,15 @@ export interface TxnResult {
   transaction: BalanceTransaction;
 }
 
+export interface ClientIPInfo {
+  ip: string;
+  country?: string;
+  country_code?: string;
+  region?: string;
+  city?: string;
+  isp?: string;
+}
+
 export interface MoveInput {
   id: number;
   amount: number;
@@ -769,6 +778,9 @@ export const apiSlice = createApi({
     }),
     getPublicPartners: builder.query<{ partners: { id: number; name: string }[] }, void>({
       query: () => "/api/auth/partners",
+    }),
+    getClientIPInfo: builder.query<ClientIPInfo, void>({
+      query: () => "/api/auth/ip-info",
     }),
     submitKYC: builder.mutation<
       { user: User },
@@ -1828,6 +1840,7 @@ export const {
   useLoginMutation,
   useRegisterMutation,
   useGetPublicPartnersQuery,
+  useGetClientIPInfoQuery,
   useSubmitKYCMutation,
   useUpdateProfileMutation,
   useChangePasswordMutation,

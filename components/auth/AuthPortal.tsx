@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   useForgotPasswordMutation,
+  useGetClientIPInfoQuery,
   useGetPublicPartnersQuery,
   useLoginMutation,
   useRegisterMutation,
@@ -116,6 +117,13 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
     skip: mode !== "register" || portal !== "agent",
   });
   const partners = partnersData?.partners ?? [];
+
+  const { data: ipInfo, isLoading: loadingIP } = useGetClientIPInfoQuery(undefined, {
+    skip: mode !== "login",
+  });
+  const ipLocation = [ipInfo?.city, ipInfo?.region, ipInfo?.country || ipInfo?.country_code]
+    .filter(Boolean)
+    .join(", ");
 
   // Login state
   const [email, setEmail] = useState("");
@@ -401,6 +409,34 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
                   {isLoading ? "Signing in…" : "Sign in"}
                 </Button>
               </form>
+
+              <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-line bg-slate-50/80 px-3.5 py-2.5 text-[12px]">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-slate-500 ring-1 ring-line">
+                    <Icon.Shield width={14} height={14} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-700">
+                      Current IP:{" "}
+                      <span className="font-mono text-slate-900">
+                        {loadingIP ? "Detecting…" : ipInfo?.ip || "Unknown"}
+                      </span>
+                    </p>
+                    <p className="truncate text-[11px] text-slate-500">
+                      {loadingIP
+                        ? "Resolving location…"
+                        : ipLocation
+                        ? `${ipLocation}${ipInfo?.isp ? ` · ${ipInfo.isp}` : ""}`
+                        : "Local / Private network"}
+                    </p>
+                  </div>
+                </div>
+                {ipInfo?.country_code && (
+                  <span className="shrink-0 rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 ring-1 ring-line">
+                    {ipInfo.country_code}
+                  </span>
+                )}
+              </div>
             </>
           ) : (
             <>
