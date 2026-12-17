@@ -546,6 +546,23 @@ export interface ClientIPInfo {
   isp?: string;
 }
 
+export interface CronJobInfo {
+  id: string;
+  name: string;
+  description: string;
+  interval_seconds: number;
+  min_seconds: number;
+  max_seconds: number;
+  enabled: boolean;
+  editable: boolean;
+  runnable: boolean;
+  last_run_at?: string;
+  next_run_at?: string;
+  last_duration_ms: number;
+  run_count: number;
+  last_note?: string;
+}
+
 export interface MoveInput {
   id: number;
   amount: number;
@@ -743,7 +760,7 @@ export const apiSlice = createApi({
   refetchOnMountOrArgChange: true,
   refetchOnFocus: true,
   refetchOnReconnect: true,
-  tagTypes: ["Users", "Roles", "Me", "Ledger", "MFS", "MFSProviders", "Charges", "Settings", "Gateway", "Developer", "BrandSettings", "Notices", "UserNotifications", "SMTP"],
+  tagTypes: ["Users", "Roles", "Me", "Ledger", "MFS", "MFSProviders", "Charges", "Settings", "Gateway", "Developer", "BrandSettings", "Notices", "UserNotifications", "SMTP", "CronJobs"],
   endpoints: (builder) => ({
     getHealth: builder.query<{ status: string; database?: string }, void>({
       query: () => "/health",
@@ -781,6 +798,28 @@ export const apiSlice = createApi({
     }),
     getClientIPInfo: builder.query<ClientIPInfo, void>({
       query: () => "/api/auth/ip-info",
+    }),
+    getCronJobs: builder.query<{ cron_jobs: CronJobInfo[] }, void>({
+      query: () => "/api/system/cron-jobs",
+      providesTags: ["CronJobs"],
+    }),
+    updateCronJob: builder.mutation<
+      { cron_job: CronJobInfo },
+      { id: string; interval_seconds?: number; enabled?: boolean }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/system/cron-jobs/${encodeURIComponent(id)}`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["CronJobs", "Settings"],
+    }),
+    runCronJob: builder.mutation<{ cron_job?: CronJobInfo; ok?: boolean }, string>({
+      query: (id) => ({
+        url: `/api/system/cron-jobs/${encodeURIComponent(id)}/run`,
+        method: "POST",
+      }),
+      invalidatesTags: ["CronJobs"],
     }),
     submitKYC: builder.mutation<
       { user: User },
@@ -1841,6 +1880,9 @@ export const {
   useRegisterMutation,
   useGetPublicPartnersQuery,
   useGetClientIPInfoQuery,
+  useGetCronJobsQuery,
+  useUpdateCronJobMutation,
+  useRunCronJobMutation,
   useSubmitKYCMutation,
   useUpdateProfileMutation,
   useChangePasswordMutation,

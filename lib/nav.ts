@@ -1,7 +1,7 @@
 export type IconName =
   | "Grid" | "Users" | "User" | "Hierarchy" | "Shield" | "Settings" | "Store"
   | "Receipt" | "Chart" | "Card" | "Link" | "Plug" | "Message"
-  | "Palette" | "Code" | "Doc" | "Bell" | "Percent" | "Mail";
+  | "Palette" | "Code" | "Doc" | "Bell" | "Percent" | "Mail" | "Clock";
 
 export type NavSection = "Workspace" | "Administration" | "Preferences";
 
@@ -169,6 +169,12 @@ export const NAV: NavItem[] = [
         icon: "Settings",
         roles: ["admin"],
         preview: true,
+      },
+      {
+        href: "/cron-jobs",
+        label: "Cron Jobs",
+        icon: "Clock",
+        roles: ["admin"],
       },
       {
         href: "/smtp-settings",
