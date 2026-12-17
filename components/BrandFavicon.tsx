@@ -1,40 +1,46 @@
 "use client";
 
 import { useEffect } from "react";
-import { useGetBrandSettingsQuery } from "@/store/apiSlice";
+import { usePathname } from "next/navigation";
+import { useBrand } from "@/lib/useBrand";
+
+const ICON_SELECTOR =
+  'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]';
 
 /**
- * Uses the logo uploaded in Brand Settings as the browser tab icon. Without a
- * logo the default brand mark (app/icon.svg) stays in place.
+ * Keeps the browser tab icon synchronized with the logo uploaded in Brand
+ * Settings across initial load, live updates, and client-side navigation.
  */
 export function BrandFavicon() {
-  const { data } = useGetBrandSettingsQuery();
-  const logo = data?.brand?.logo_url?.trim();
+  const { brand } = useBrand();
+  const pathname = usePathname();
+  const logo = brand?.logo_url?.trim();
 
   useEffect(() => {
-    if (!logo) return;
-    const links = Array.from(
-      document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]')
-    );
-    const previous = links.map((l) => l.href);
+    const targetHref = logo || "/brand-icon";
+    const links = Array.from(document.querySelectorAll<HTMLLinkElement>(ICON_SELECTOR));
+
     if (links.length === 0) {
-      const l = document.createElement("link");
-      l.rel = "icon";
-      document.head.appendChild(l);
-      links.push(l);
-      previous.push("");
+      const link = document.createElement("link");
+      link.rel = "icon";
+      link.href = targetHref;
+      document.head.appendChild(link);
+      return;
     }
-    links.forEach((l) => {
-      l.href = logo;
-      l.removeAttribute("type");
-      l.removeAttribute("sizes");
+
+    const mimeMatch = targetHref.match(/^data:(image\/[a-zA-Z0-9.+-]+)/);
+    links.forEach((link) => {
+      if (link.href !== targetHref) {
+        link.href = targetHref;
+      }
+      if (mimeMatch) {
+        link.type = mimeMatch[1];
+      } else {
+        link.removeAttribute("type");
+      }
+      link.removeAttribute("sizes");
     });
-    return () => {
-      links.forEach((l, i) => {
-        if (previous[i]) l.href = previous[i];
-      });
-    };
-  }, [logo]);
+  }, [logo, pathname]);
 
   return null;
 }

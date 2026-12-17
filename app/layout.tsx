@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   title: "New Gateway · Mobile Banking Payment Gateway",
   description:
     "Accept bKash, Nagad, and Rocket deposits and send mobile wallet payouts through one API.",
+  icons: {
+    icon: [{ url: "/brand-icon" }],
+    shortcut: [{ url: "/brand-icon" }],
+    apple: [{ url: "/brand-icon" }],
+  },
 };
 
 export const viewport: Viewport = {

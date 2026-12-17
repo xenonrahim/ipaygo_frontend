@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { Provider } from "react-redux";
 import { store } from "@/store/store";
 import { hydrateAuth } from "@/store/authSlice";
@@ -35,7 +35,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <Provider store={store}>
       <AuthHydrator />
-      <BrandFavicon />
+      <Suspense fallback={null}>
+        <BrandFavicon />
+      </Suspense>
       {children}
       <ToastHost />
     </Provider>

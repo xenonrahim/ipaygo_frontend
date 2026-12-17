@@ -118,7 +118,9 @@ export default function TransactionsPage() {
   }, [query]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
       try {
         const raw = localStorage.getItem(FILTER_CACHE_KEY);
         if (raw) {
@@ -132,6 +134,7 @@ export default function TransactionsPage() {
             dateFrom: string;
             dateTo: string;
             query: string;
+            filtersOpen: boolean;
           }>;
           if (saved.statusF !== undefined) setStatusF(saved.statusF);
           if (saved.kind !== undefined) setKind(saved.kind);
@@ -141,15 +144,21 @@ export default function TransactionsPage() {
           if (saved.accountF !== undefined) setAccountF(saved.accountF);
           if (saved.dateFrom !== undefined) setDateFrom(saved.dateFrom);
           if (saved.dateTo !== undefined) setDateTo(saved.dateTo);
-          if (saved.query !== undefined) setQuery(saved.query);
+          if (saved.query !== undefined) {
+            setQuery(saved.query);
+            setDebouncedQuery(saved.query.trim());
+          }
+          if (saved.filtersOpen !== undefined) setFiltersOpen(saved.filtersOpen);
         }
       } catch {
         // ignore corrupted cache
       } finally {
         setCacheReady(true);
       }
-    }, 0);
-    return () => clearTimeout(t);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -167,12 +176,13 @@ export default function TransactionsPage() {
           dateFrom,
           dateTo,
           query,
+          filtersOpen,
         })
       );
     } catch {
       // ignore storage quota errors
     }
-  }, [cacheReady, statusF, kind, txnType, roleF, methodF, accountF, dateFrom, dateTo, query]);
+  }, [cacheReady, statusF, kind, txnType, roleF, methodF, accountF, dateFrom, dateTo, query, filtersOpen]);
 
   const { data, isLoading, isError, refetch } = useGetTransactionsQuery(
     {
@@ -379,6 +389,7 @@ export default function TransactionsPage() {
     setDateFrom("");
     setDateTo("");
     setQuery("");
+    setDebouncedQuery("");
     try {
       localStorage.removeItem(FILTER_CACHE_KEY);
     } catch {
@@ -460,7 +471,6 @@ export default function TransactionsPage() {
     <>
       <PageHeader
         title="Transactions"
-        description="Filter by status, debit/credit, role, MFS provider, account or date. Admins approve or reject pending requests."
         icon={<Icon.Receipt width={20} height={20} />}
         action={
           canCreate ? (
@@ -485,10 +495,10 @@ export default function TransactionsPage() {
       />
 
       <Card>
-        {/* Compact Single-Row Filter Bar */}
+        {/* Filter Bar */}
         <div className="border-b border-line-soft px-4 py-3">
-          <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-lg bg-sunken p-1">
+          <div className="flex flex-col gap-2.5 2xl:flex-row 2xl:items-center 2xl:justify-between">
+            <div className="flex w-full max-w-full items-center gap-1 overflow-x-auto rounded-lg bg-sunken p-1 2xl:w-auto">
               {STATUS_TABS.map((tab) => {
                 const active = statusF === tab.value;
                 return (
@@ -496,7 +506,7 @@ export default function TransactionsPage() {
                     key={tab.label}
                     onClick={() => setStatusF(tab.value)}
                     className={cn(
-                      "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-all duration-150",
+                      "flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-all duration-150",
                       active
                         ? tab.value === "live"
                           ? "bg-white text-emerald-700 shadow-card ring-1 ring-emerald-500/20"
@@ -518,8 +528,8 @@ export default function TransactionsPage() {
               })}
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <div className="relative w-full sm:w-[210px]">
+            <div className="flex flex-wrap items-center gap-2 2xl:shrink-0">
+              <div className="relative min-w-[200px] flex-1 sm:w-[230px] sm:flex-none">
                 <Icon.Search width={15} height={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   value={query}
@@ -563,74 +573,93 @@ export default function TransactionsPage() {
                 <span>Reset</span>
               </button>
 
-              <span className="ml-0.5 whitespace-nowrap rounded-md bg-slate-100 px-2 py-1 text-[11.5px] text-slate-500">
+              <span className="ml-auto whitespace-nowrap rounded-md bg-slate-100 px-2 py-1 text-[11.5px] text-slate-500 2xl:ml-0.5">
                 <span className="tnum font-semibold text-slate-800">{rows.length}</span> / {all.length}
               </span>
             </div>
           </div>
 
           {filtersOpen && (
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-line-soft pt-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7">
-              <Select value={kind} onChange={(e) => setKind(e.target.value as KindFilter)} aria-label="Kind">
-                <option value="">All kinds</option>
-                <option value="settlement">Settlement (All)</option>
-                <option value="settlement_deposit">Settlement Deposit</option>
-                <option value="settlement_withdraw">Settlement Withdraw</option>
-                <option value="deposit">Deposit</option>
-                <option value="withdrawal">Withdrawal</option>
-                <option value="adjustment">Adjustment</option>
-                <option value="reversal">Reversal</option>
-              </Select>
+            <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-line-soft pt-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-500">Kind</label>
+                <Select value={kind} onChange={(e) => setKind(e.target.value as KindFilter)} aria-label="Kind">
+                  <option value="">All kinds</option>
+                  <option value="settlement">Settlement (All)</option>
+                  <option value="settlement_deposit">Settlement Deposit</option>
+                  <option value="settlement_withdraw">Settlement Withdraw</option>
+                  <option value="deposit">Deposit</option>
+                  <option value="withdrawal">Withdrawal</option>
+                  <option value="adjustment">Adjustment</option>
+                  <option value="reversal">Reversal</option>
+                </Select>
+              </div>
 
-              <Select value={txnType} onChange={(e) => setTxnType(e.target.value as "credit" | "debit" | "")} aria-label="Debit or Credit">
-                <option value="">Credit &amp; Debit</option>
-                <option value="credit">Credit (+)</option>
-                <option value="debit">Debit (−)</option>
-              </Select>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-500">Type</label>
+                <Select value={txnType} onChange={(e) => setTxnType(e.target.value as "credit" | "debit" | "")} aria-label="Debit or Credit">
+                  <option value="">Credit &amp; Debit</option>
+                  <option value="credit">Credit (+)</option>
+                  <option value="debit">Debit (−)</option>
+                </Select>
+              </div>
 
-              <Select value={roleF} onChange={(e) => setRoleF(e.target.value)} aria-label="Role">
-                <option value="">All roles</option>
-                <option value="merchant">Merchant</option>
-                <option value="partner">Partner</option>
-                <option value="agent">Agent</option>
-                <option value="admin">Admin</option>
-              </Select>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-500">Role</label>
+                <Select value={roleF} onChange={(e) => setRoleF(e.target.value)} aria-label="Role">
+                  <option value="">All roles</option>
+                  <option value="merchant">Merchant</option>
+                  <option value="partner">Partner</option>
+                  <option value="agent">Agent</option>
+                  <option value="admin">Admin</option>
+                </Select>
+              </div>
 
-              <Select value={methodF} onChange={(e) => setMethodF(e.target.value)} aria-label="Method">
-                <option value="">All methods</option>
-                {methodOptions.map((m) => (
-                  <option key={m} value={m}>
-                    {m[0].toUpperCase() + m.slice(1)}
-                  </option>
-                ))}
-              </Select>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-500">Method</label>
+                <Select value={methodF} onChange={(e) => setMethodF(e.target.value)} aria-label="Method">
+                  <option value="">All methods</option>
+                  {methodOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m[0].toUpperCase() + m.slice(1)}
+                    </option>
+                  ))}
+                </Select>
+              </div>
 
-              <Select value={accountF} onChange={(e) => setAccountF(e.target.value)} aria-label="Account">
-                <option value="">All accounts</option>
-                {accountOptions.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({roleStyle(a.role).label})
-                  </option>
-                ))}
-              </Select>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-500">Account</label>
+                <Select value={accountF} onChange={(e) => setAccountF(e.target.value)} aria-label="Account">
+                  <option value="">All accounts</option>
+                  {accountOptions.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({roleStyle(a.role).label})
+                    </option>
+                  ))}
+                </Select>
+              </div>
 
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-                aria-label="From date"
-                title="From date"
-                className="h-9.5 w-full rounded-lg border border-line bg-white px-2.5 text-[12.5px] text-slate-700 transition-all hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
-              />
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-500">From date</label>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  aria-label="From date"
+                  className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-[12.5px] text-slate-700 transition-all hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
+                />
+              </div>
 
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-                aria-label="To date"
-                title="To date"
-                className="h-9.5 w-full rounded-lg border border-line bg-white px-2.5 text-[12.5px] text-slate-700 transition-all hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
-              />
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-500">To date</label>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  aria-label="To date"
+                  className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-[12.5px] text-slate-700 transition-all hover:border-slate-300 focus:border-brand-500 focus:shadow-ring focus:outline-none"
+                />
+              </div>
             </div>
           )}
         </div>
