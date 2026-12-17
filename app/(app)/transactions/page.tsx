@@ -89,6 +89,14 @@ const STATUS_TABS: { value: StatusTabValue; label: string }[] = [
   { value: "live", label: "Live" },
 ];
 
+const ROLE_TABS: { value: string; label: string }[] = [
+  { value: "", label: "All Roles" },
+  { value: "merchant", label: "Merchant" },
+  { value: "partner", label: "Partner" },
+  { value: "agent", label: "Agent" },
+  { value: "admin", label: "Admin" },
+];
+
 export default function TransactionsPage() {
   const dispatch = useAppDispatch();
   const { user, has } = usePermissions();
@@ -473,24 +481,54 @@ export default function TransactionsPage() {
         title="Transactions"
         icon={<Icon.Receipt width={20} height={20} />}
         action={
-          canCreate ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                icon={<Icon.Card width={16} height={16} />}
-                onClick={() => setAddMoneyOpen(true)}
-              >
-                Add Money (Gateway)
-              </Button>
-              <Button
-                variant="primary"
-                icon={<Icon.Plus width={16} height={16} />}
-                onClick={() => setRequestOpen(true)}
-              >
-                Settlement
-              </Button>
-            </div>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2.5">
+            {(isAdmin || user?.role === "partner") && (
+              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sunken p-1">
+                {ROLE_TABS.filter((r) =>
+                  user?.role === "partner"
+                    ? r.value === "" || r.value === "partner" || r.value === "agent"
+                    : true
+                ).map((r) => {
+                  const active = roleF === r.value;
+                  const rs = r.value ? roleStyle(r.value) : null;
+                  return (
+                    <button
+                      key={r.label}
+                      type="button"
+                      onClick={() => setRoleF(r.value)}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-[12px] font-medium transition-all duration-150",
+                        active
+                          ? "bg-white text-slate-900 shadow-card"
+                          : "text-slate-500 hover:text-slate-800"
+                      )}
+                    >
+                      {rs && <span className={cn("h-1.5 w-1.5 rounded-full", rs.dot)} />}
+                      {r.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {canCreate && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  icon={<Icon.Card width={16} height={16} />}
+                  onClick={() => setAddMoneyOpen(true)}
+                >
+                  Add Money (Gateway)
+                </Button>
+                <Button
+                  variant="primary"
+                  icon={<Icon.Plus width={16} height={16} />}
+                  onClick={() => setRequestOpen(true)}
+                >
+                  Settlement
+                </Button>
+              </div>
+            )}
+          </div>
         }
       />
 

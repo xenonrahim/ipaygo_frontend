@@ -220,6 +220,104 @@ export default function OverviewPage() {
       }));
   }, [txns]);
 
+  const isPartner = user?.role === "partner";
+
+  const partnerMetrics = useMemo(() => {
+    const agents = usersData?.users?.filter((u) => u.role === "agent") ?? [];
+    const activeAgents = agents.filter((a) => a.is_active);
+    const offlineAgents = agents.filter((a) => !a.is_active);
+    const agentIds = new Set(agents.map((a) => a.id));
+
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+    let todayVolume = 0;
+    let todayCount = 0;
+    let monthVolume = 0;
+    let monthCount = 0;
+    let totalCommission = 0;
+
+    const perAgent = new Map<
+      number,
+      {
+        txnCount: number;
+        todayVolume: number;
+        monthVolume: number;
+        totalVolume: number;
+        commission: number;
+      }
+    >();
+    for (const a of agents) {
+      perAgent.set(a.id, {
+        txnCount: 0,
+        todayVolume: 0,
+        monthVolume: 0,
+        totalVolume: 0,
+        commission: 0,
+      });
+    }
+
+    for (const t of txns) {
+      if (t.status !== "completed" || t.method === "mirror") continue;
+      const ts = new Date(t.created_at).getTime();
+      const isToday = ts >= todayStart;
+      const isMonth = ts >= monthStart;
+
+      if (isToday) {
+        todayVolume += t.amount;
+        todayCount += 1;
+      }
+      if (isMonth) {
+        monthVolume += t.amount;
+        monthCount += 1;
+      }
+      totalCommission += t.commission_amount ?? 0;
+
+      const matchedAgentId = agentIds.has(t.user_id)
+        ? t.user_id
+        : t.counterparty_id && agentIds.has(t.counterparty_id)
+        ? t.counterparty_id
+        : null;
+
+      if (matchedAgentId !== null) {
+        const entry = perAgent.get(matchedAgentId);
+        if (entry) {
+          entry.txnCount += 1;
+          entry.totalVolume += t.amount;
+          entry.commission += t.commission_amount ?? 0;
+          if (isToday) entry.todayVolume += t.amount;
+          if (isMonth) entry.monthVolume += t.amount;
+        }
+      }
+    }
+
+    const agentRows = agents
+      .map((agent) => ({
+        agent,
+        ...(perAgent.get(agent.id) ?? {
+          txnCount: 0,
+          todayVolume: 0,
+          monthVolume: 0,
+          totalVolume: 0,
+          commission: 0,
+        }),
+      }))
+      .sort((a, b) => b.monthVolume - a.monthVolume || b.txnCount - a.txnCount);
+
+    return {
+      agents,
+      activeAgents,
+      offlineAgents,
+      todayVolume,
+      todayCount,
+      monthVolume,
+      monthCount,
+      totalCommission,
+      agentRows,
+    };
+  }, [usersData, txns]);
+
   if (!user) return null;
 
   const users = usersData?.users ?? [];
@@ -254,7 +352,40 @@ export default function OverviewPage() {
     user.role !== "admin" && user.kyc_status && user.kyc_status !== "verified"
   );
 
-  const kpis = canReadUsers
+  const kpis = isPartner
+    ? [
+        {
+          label: "Today's volume",
+          value: <Money amount={partnerMetrics.todayVolume} />,
+          hint: `${partnerMetrics.todayCount} completed today`,
+          icon: <Icon.Trend width={14} height={14} />,
+          tone: "bg-brand-50 text-brand-600",
+        },
+        {
+          label: "Monthly volume",
+          value: <Money amount={partnerMetrics.monthVolume} />,
+          hint: `${partnerMetrics.monthCount} completed this month`,
+          icon: <Icon.Chart width={14} height={14} />,
+          tone: "bg-emerald-50 text-emerald-600",
+        },
+        {
+          label: "Commission earned",
+          value: <Money amount={partnerMetrics.totalCommission} />,
+          hint: `Dep ${user.deposit_commission_pct ?? 0}% · Wdr ${user.withdraw_commission_pct ?? 0}%`,
+          icon: <Icon.Card width={14} height={14} />,
+          tone: "bg-amber-50 text-amber-600",
+        },
+        {
+          label: "Agents",
+          value: loadingUsers
+            ? "—"
+            : `${partnerMetrics.activeAgents.length} / ${partnerMetrics.agents.length}`,
+          hint: `${partnerMetrics.activeAgents.length} active · ${partnerMetrics.offlineAgents.length} offline`,
+          icon: <Icon.Users width={14} height={14} />,
+          tone: "bg-violet-50 text-violet-600",
+        },
+      ]
+    : canReadUsers
     ? [
         {
           label: "Total balance",
@@ -430,6 +561,100 @@ export default function OverviewPage() {
       </div>
 
 
+      {/* Partner Agent-wise Performance Overview */}
+      {isPartner && (
+        <Card className="mb-4">
+          <CardHeader
+            title="Agent Performance"
+            subtitle={`${partnerMetrics.activeAgents.length} active · ${partnerMetrics.offlineAgents.length} offline`}
+            action={
+              <div className="flex items-center gap-1">
+                <Link href="/network">
+                  <Button size="sm" variant="ghost">
+                    Manage
+                  </Button>
+                </Link>
+                <Link href="/reports">
+                  <Button size="sm" variant="ghost">
+                    Reports &amp; Export
+                    <Icon.ChevronRight width={14} height={14} />
+                  </Button>
+                </Link>
+              </div>
+            }
+          />
+          {loadingUsers ? (
+            <div className="space-y-2.5 p-4">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Skeleton key={i} className="h-10 w-full" />
+              ))}
+            </div>
+          ) : partnerMetrics.agentRows.length === 0 ? (
+            <p className="p-6 text-center text-[12.5px] text-slate-400">
+              No agents assigned to your network yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[12.5px]">
+                <thead className="border-y border-line-soft bg-slate-50/70 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2.5">Agent</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Balance</th>
+                    <th className="px-3 py-2.5 text-right">Txns</th>
+                    <th className="px-3 py-2.5 text-right">Today</th>
+                    <th className="px-3 py-2.5 text-right">This Month</th>
+                    <th className="px-4 py-2.5 text-right">Commission</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line-soft">
+                  {partnerMetrics.agentRows.slice(0, 8).map((row) => (
+                    <tr key={row.agent.id} className="transition-colors hover:bg-slate-50/80">
+                      <td className="px-4 py-2.5">
+                        <Link
+                          href={profilePath(row.agent)}
+                          className="flex items-center gap-2.5 font-medium text-slate-900 hover:text-brand-600"
+                        >
+                          <Avatar name={row.agent.name} size="xs" color="bg-emerald-600" />
+                          <span className="truncate">{row.agent.name}</span>
+                        </Link>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Badge
+                          className={
+                            row.agent.is_active
+                              ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                              : "bg-slate-100 text-slate-600 ring-slate-500/15"
+                          }
+                          dot={row.agent.is_active ? "bg-emerald-500" : "bg-slate-400"}
+                        >
+                          {row.agent.is_active ? "Active" : "Offline"}
+                        </Badge>
+                      </td>
+                      <td className="tnum px-3 py-2.5 text-right font-medium text-slate-800">
+                        <Money amount={row.agent.balance} />
+                      </td>
+                      <td className="tnum px-3 py-2.5 text-right text-slate-600">
+                        {row.txnCount}
+                      </td>
+                      <td className="tnum px-3 py-2.5 text-right text-slate-700">
+                        <Money amount={row.todayVolume} />
+                      </td>
+                      <td className="tnum px-3 py-2.5 text-right font-medium text-slate-900">
+                        <Money amount={row.monthVolume} />
+                      </td>
+                      <td className="tnum px-4 py-2.5 text-right font-semibold text-emerald-700">
+                        <Money amount={row.commission} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+
       {/* Real-time Cashflow Graph + Breakdown */}
       <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-3">
@@ -540,31 +765,73 @@ export default function OverviewPage() {
           {canReadUsers ? (
             <>
               <Card>
-                <CardHeader title="Accounts by role" subtitle="Live from gateway" />
+                <CardHeader
+                  title={isPartner ? "Agent status" : "Accounts by role"}
+                  subtitle={isPartner ? "Active vs offline agents" : "Live from gateway"}
+                />
                 <div className="space-y-3 p-4">
-                  {loadingUsers
-                    ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)
-                    : byRole.map(({ role, count }) => {
-                        const s = roleStyle(role);
-                        const pct = Math.round((count / total) * 100);
-                        return (
-                          <div key={role}>
-                            <div className="mb-1 flex items-center justify-between text-[12.5px]">
-                              <span className="flex items-center gap-2 font-medium text-slate-700">
-                                <span className={cn("h-2 w-2 rounded-full", s.dot)} />
-                                {s.label}
-                              </span>
-                              <span className="tnum text-slate-500">{count}</span>
-                            </div>
-                            <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
-                              <div
-                                className={cn("h-full rounded-full transition-all duration-700", s.avatar)}
-                                style={{ width: `${Math.max(pct, count ? 4 : 0)}%` }}
-                              />
-                            </div>
+                  {loadingUsers ? (
+                    Array.from({ length: isPartner ? 2 : 4 }).map((_, i) => (
+                      <Skeleton key={i} className="h-8 w-full" />
+                    ))
+                  ) : isPartner ? (
+                    [
+                      {
+                        label: "Active agents",
+                        count: partnerMetrics.activeAgents.length,
+                        dot: "bg-emerald-500",
+                        bar: "bg-emerald-500",
+                      },
+                      {
+                        label: "Offline agents",
+                        count: partnerMetrics.offlineAgents.length,
+                        dot: "bg-slate-400",
+                        bar: "bg-slate-400",
+                      },
+                    ].map((item) => {
+                      const denom = partnerMetrics.agents.length || 1;
+                      const pct = Math.round((item.count / denom) * 100);
+                      return (
+                        <div key={item.label}>
+                          <div className="mb-1 flex items-center justify-between text-[12.5px]">
+                            <span className="flex items-center gap-2 font-medium text-slate-700">
+                              <span className={cn("h-2 w-2 rounded-full", item.dot)} />
+                              {item.label}
+                            </span>
+                            <span className="tnum text-slate-500">{item.count}</span>
                           </div>
-                        );
-                      })}
+                          <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
+                            <div
+                              className={cn("h-full rounded-full transition-all duration-700", item.bar)}
+                              style={{ width: `${Math.max(pct, item.count ? 4 : 0)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    byRole.map(({ role, count }) => {
+                      const s = roleStyle(role);
+                      const pct = Math.round((count / total) * 100);
+                      return (
+                        <div key={role}>
+                          <div className="mb-1 flex items-center justify-between text-[12.5px]">
+                            <span className="flex items-center gap-2 font-medium text-slate-700">
+                              <span className={cn("h-2 w-2 rounded-full", s.dot)} />
+                              {s.label}
+                            </span>
+                            <span className="tnum text-slate-500">{count}</span>
+                          </div>
+                          <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
+                            <div
+                              className={cn("h-full rounded-full transition-all duration-700", s.avatar)}
+                              style={{ width: `${Math.max(pct, count ? 4 : 0)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </Card>
 

@@ -28,7 +28,7 @@ import { cn, formatDate, mfsTypeLabel, roleStyle } from "@/lib/cn";
 
 const ROLES = ["admin", "merchant", "partner", "agent"] as const;
 
-type ReportTab = "overview" | "balances" | "ledger";
+type ReportTab = "overview" | "agents" | "balances" | "ledger";
 type DatePreset = "all" | "today" | "7d" | "30d" | "month";
 
 const KIND_LABELS: Record<TxnKind, string> = {
@@ -75,14 +75,62 @@ function csvCell(v: string | number | null | undefined): string {
   return s;
 }
 
+function escapeHtml(v: string | number | null | undefined): string {
+  const s = v === null || v === undefined ? "" : String(v);
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function downloadCsvFile(filename: string, headers: string[], rows: (string | number | null | undefined)[][]) {
+  const lines = [
+    headers.map(csvCell).join(","),
+    ...rows.map((r) => r.map(csvCell).join(",")),
+  ];
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function downloadExcelFile(
+  filename: string,
+  sheetName: string,
+  headers: string[],
+  rows: (string | number | null | undefined)[][]
+) {
+  const headHtml = headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("");
+  const bodyHtml = rows
+    .map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`)
+    .join("");
+  const html = `<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="UTF-8" /><!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>${escapeHtml(sheetName)}</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head>
+<body><table><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></body>
+</html>`;
+  const blob = new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function ReportsPage() {
   const { user, canReadUsers, has } = usePermissions();
   const canReadTxns = has("transactions:read");
+  const isPartner = user?.role === "partner";
   const isAdminView =
-    user?.role === "admin" || (has("balance:manage") && user?.role !== "partner");
+    user?.role === "admin" || (has("balance:manage") && !isPartner);
 
   const { data: usersData, isLoading: loadingUsers } = useGetUsersQuery(undefined, {
-    skip: !isAdminView || !canReadUsers,
+    skip: (!isAdminView && !isPartner) || !canReadUsers,
   });
   const { data: txnData, isLoading: loadingTxns } = useGetTransactionsQuery(
     { limit: 500 },
@@ -295,6 +343,95 @@ export default function ReportsPage() {
     return Array.from(map.values()).sort((a, b) => b.volume - a.volume);
   }, [filteredTxns]);
 
+  const agentReportRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const agents = users.filter((u) => {
+      if (u.role !== "agent") return false;
+      if (!q) return true;
+      return (
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.partner_name && u.partner_name.toLowerCase().includes(q))
+      );
+    });
+
+    const partnerDepPct = user?.role === "partner" ? user.deposit_commission_pct ?? 0 : 0;
+    const partnerWdrPct = user?.role === "partner" ? user.withdraw_commission_pct ?? 0 : 0;
+
+    return agents
+      .map((agent) => {
+        let txnCount = 0;
+        let depositVolume = 0;
+        let withdrawVolume = 0;
+        let settlementCount = 0;
+        let settlementVolume = 0;
+        let agentCommission = 0;
+        let partnerEstMargin = 0;
+
+        for (const t of filteredTxns) {
+          if (t.method === "mirror") continue;
+          const belongs = t.user_id === agent.id || t.counterparty_id === agent.id;
+          if (!belongs) continue;
+
+          txnCount += 1;
+          const comm = t.commission_amount ?? 0;
+          agentCommission += comm;
+
+          const isSettlement = Boolean(t.note?.startsWith("Settlement"));
+          if (isSettlement) {
+            settlementCount += 1;
+            settlementVolume += t.amount;
+          }
+
+          if (t.kind === "deposit") {
+            depositVolume += t.amount;
+            if (isPartner && partnerDepPct > 0) {
+              const gross = Math.round(t.amount * partnerDepPct) / 100;
+              partnerEstMargin += Math.max(0, gross - comm);
+            }
+          } else if (t.kind === "withdrawal") {
+            withdrawVolume += t.amount;
+            if (isPartner && partnerWdrPct > 0) {
+              const gross = Math.round(t.amount * partnerWdrPct) / 100;
+              partnerEstMargin += Math.max(0, gross - comm);
+            }
+          }
+        }
+
+        const totalVolume = depositVolume + withdrawVolume;
+        return {
+          agent,
+          txnCount,
+          depositVolume,
+          withdrawVolume,
+          settlementCount,
+          settlementVolume,
+          agentCommission,
+          partnerEstMargin,
+          totalVolume,
+        };
+      })
+      .sort((a, b) => b.totalVolume - a.totalVolume || b.txnCount - a.txnCount);
+  }, [users, filteredTxns, query, user, isPartner]);
+
+  const agentReportTotals = useMemo(() => {
+    let active = 0;
+    let offline = 0;
+    let totalVolume = 0;
+    let settlementVolume = 0;
+    let agentCommission = 0;
+    let partnerMargin = 0;
+    for (const r of agentReportRows) {
+      if (r.agent.is_active) active += 1;
+      else offline += 1;
+      totalVolume += r.totalVolume;
+      settlementVolume += r.settlementVolume;
+      agentCommission += r.agentCommission;
+      partnerMargin += r.partnerEstMargin;
+    }
+    return { active, offline, totalVolume, settlementVolume, agentCommission, partnerMargin };
+  }, [agentReportRows]);
+
   if (!user) return null;
 
   const totalBalance = users.reduce((s, u) => s + u.balance, 0);
@@ -306,59 +443,112 @@ export default function ReportsPage() {
   const maxBal = Math.max(1, ...byRole.map((b) => Math.abs(b.balance)));
   const isMerchant = user.role === "merchant";
 
+  const ledgerExportHeaders = [
+    "Date",
+    "Reference",
+    "Account",
+    "Role",
+    "Counterparty",
+    "Kind",
+    "Method",
+    "MFS Type",
+    "MFS Number",
+    "Debit",
+    "Credit",
+    "Fee",
+    "Commission",
+    "Balance Before",
+    "Balance After",
+    "Status",
+    "Note",
+  ];
+
+  const ledgerExportRows = () =>
+    filteredTxns.map((t) => [
+      new Date(t.created_at).toISOString(),
+      t.reference,
+      t.user_name,
+      t.user_role,
+      t.counterparty_name ?? "",
+      t.kind,
+      t.mfs_provider || t.method,
+      t.mfs_type ?? "",
+      t.mfs_number ?? "",
+      t.type === "debit" ? t.amount : "",
+      t.type === "credit" ? t.amount : "",
+      t.charge_amount ?? 0,
+      t.commission_amount ?? 0,
+      t.balance_before ?? 0,
+      t.balance_after,
+      t.status,
+      t.note ?? "",
+    ]);
+
   const exportCsv = () => {
-    const headers = [
-      "Date",
-      "Reference",
-      "Account",
-      "Role",
-      "Counterparty",
-      "Kind",
-      "Method",
-      "MFS Type",
-      "MFS Number",
-      "Debit",
-      "Credit",
-      "Fee",
-      "Commission",
-      "Balance Before",
-      "Balance After",
-      "Status",
-      "Note",
-    ];
-    const lines = [
-      headers.map(csvCell).join(","),
-      ...filteredTxns.map((t) =>
-        [
-          new Date(t.created_at).toISOString(),
-          t.reference,
-          t.user_name,
-          t.user_role,
-          t.counterparty_name ?? "",
-          t.kind,
-          t.mfs_provider || t.method,
-          t.mfs_type ?? "",
-          t.mfs_number ?? "",
-          t.type === "debit" ? t.amount : "",
-          t.type === "credit" ? t.amount : "",
-          t.charge_amount ?? 0,
-          t.commission_amount ?? 0,
-          t.balance_before ?? 0,
-          t.balance_after,
-          t.status,
-          t.note ?? "",
-        ]
-          .map(csvCell)
-          .join(",")
-      ),
-    ];
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `ledger-report-${toISODateInput(new Date())}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsvFile(
+      `ledger-report-${toISODateInput(new Date())}.csv`,
+      ledgerExportHeaders,
+      ledgerExportRows()
+    );
+  };
+
+  const exportExcel = () => {
+    downloadExcelFile(
+      `ledger-report-${toISODateInput(new Date())}.xls`,
+      "Ledger Report",
+      ledgerExportHeaders,
+      ledgerExportRows()
+    );
+  };
+
+  const agentExportHeaders = [
+    "Agent",
+    "Email",
+    "Status",
+    ...(isAdminView ? ["Partner"] : []),
+    "Balance",
+    "Transactions",
+    "Deposit Volume",
+    "Withdrawal Volume",
+    "Total Volume",
+    "Settlements",
+    "Settlement Volume",
+    "Agent Commission",
+    ...(isPartner ? ["Partner Est. Margin"] : []),
+  ];
+
+  const agentExportRows = () =>
+    agentReportRows.map((r) => [
+      r.agent.name,
+      r.agent.email,
+      r.agent.is_active ? "Active" : "Offline",
+      ...(isAdminView ? [r.agent.partner_name ?? "—"] : []),
+      r.agent.balance,
+      r.txnCount,
+      r.depositVolume,
+      r.withdrawVolume,
+      r.totalVolume,
+      r.settlementCount,
+      r.settlementVolume,
+      r.agentCommission,
+      ...(isPartner ? [Number(r.partnerEstMargin.toFixed(2))] : []),
+    ]);
+
+  const exportAgentCsv = () => {
+    downloadCsvFile(
+      `agent-commission-settlement-${toISODateInput(new Date())}.csv`,
+      agentExportHeaders,
+      agentExportRows()
+    );
+  };
+
+  const exportAgentExcel = () => {
+    downloadExcelFile(
+      `agent-commission-settlement-${toISODateInput(new Date())}.xls`,
+      "Agent Commission & Settlement",
+      agentExportHeaders,
+      agentExportRows()
+    );
   };
 
   const hasFilters = Boolean(dateFrom || dateTo || accountF || methodF || kindF || query || statusF !== "completed");
@@ -394,15 +584,49 @@ export default function ReportsPage() {
             >
               Print statement
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={filteredTxns.length === 0}
-              icon={<Icon.ArrowDown width={14} height={14} />}
-              onClick={exportCsv}
-            >
-              Export CSV ({filteredTxns.length})
-            </Button>
+            {tab === "agents" ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={agentReportRows.length === 0}
+                  icon={<Icon.ArrowDown width={14} height={14} />}
+                  onClick={exportAgentCsv}
+                >
+                  Export CSV ({agentReportRows.length})
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={agentReportRows.length === 0}
+                  icon={<Icon.ArrowDown width={14} height={14} />}
+                  onClick={exportAgentExcel}
+                >
+                  Export Excel (.xls)
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={filteredTxns.length === 0}
+                  icon={<Icon.ArrowDown width={14} height={14} />}
+                  onClick={exportCsv}
+                >
+                  Export CSV ({filteredTxns.length})
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={filteredTxns.length === 0}
+                  icon={<Icon.ArrowDown width={14} height={14} />}
+                  onClick={exportExcel}
+                >
+                  Export Excel (.xls)
+                </Button>
+              </>
+            )}
           </div>
         }
       />
@@ -415,18 +639,31 @@ export default function ReportsPage() {
             <div className="h-scroll flex max-w-full items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg bg-sunken p-1">
               {(
                 [
-                  { id: "overview", label: "Overview" },
+                  { id: "overview" as const, label: "Overview" },
+                  ...(isPartner || isAdminView
+                    ? [
+                        {
+                          id: "agents" as const,
+                          label: isPartner
+                            ? `Agent Report (${agentReportRows.length})`
+                            : `Agent Commission (${agentReportRows.length})`,
+                        },
+                      ]
+                    : []),
                   {
-                    id: "balances",
-                    label: isAdminView ? `Balance Summary (${users.length})` : "Balance Summary",
+                    id: "balances" as const,
+                    label:
+                      isAdminView || isPartner
+                        ? `Balance Summary (${users.length})`
+                        : "Balance Summary",
                   },
                   {
-                    id: "ledger",
+                    id: "ledger" as const,
                     label: isAdminView
                       ? `Ledger & Profit (${filteredTxns.length})`
                       : `Ledger Statement (${filteredTxns.length})`,
                   },
-                ] as const
+                ]
               ).map((t) => (
                 <button
                   key={t.id}
@@ -825,6 +1062,158 @@ export default function ReportsPage() {
                         {isAdminView && (
                           <td className="tnum px-4 py-3 text-right font-semibold text-emerald-700">
                             <Money amount={row.profit} />
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
+      ) : tab === "agents" ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label="Agents (Active / Offline)"
+              value={`${agentReportTotals.active} / ${agentReportRows.length}`}
+              icon={<Icon.Users width={16} height={16} />}
+              tone="violet"
+              footnote={`${agentReportTotals.active} active · ${agentReportTotals.offline} offline`}
+            />
+            <StatCard
+              label="Total Agent Volume"
+              value={<Money amount={agentReportTotals.totalVolume} />}
+              icon={<Icon.Trend width={16} height={16} />}
+              tone="brand"
+              footnote="Deposits + Withdrawals"
+            />
+            <StatCard
+              label="Settlement Volume"
+              value={<Money amount={agentReportTotals.settlementVolume} />}
+              icon={<Icon.Receipt width={16} height={16} />}
+              tone="sky"
+              footnote="Completed settlements"
+            />
+            <StatCard
+              label={isPartner ? "Commission (Agent / Est. Margin)" : "Agent Commission"}
+              value={<Money amount={agentReportTotals.agentCommission} />}
+              icon={<Icon.Card width={16} height={16} />}
+              tone="emerald"
+              footnote={
+                isPartner
+                  ? `Partner est. margin: ৳${agentReportTotals.partnerMargin.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                  : "Across filtered transactions"
+              }
+            />
+          </div>
+
+          <Card>
+            <CardHeader
+              title="Agent-wise Commission & Settlement Report"
+              subtitle="Volume, settlement totals, and commission per agent for the selected filters"
+              action={
+                <div className="flex flex-wrap items-center gap-2 print:hidden">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={agentReportRows.length === 0}
+                    icon={<Icon.ArrowDown width={14} height={14} />}
+                    onClick={exportAgentCsv}
+                  >
+                    CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={agentReportRows.length === 0}
+                    icon={<Icon.ArrowDown width={14} height={14} />}
+                    onClick={exportAgentExcel}
+                  >
+                    Excel (.xls)
+                  </Button>
+                </div>
+              }
+            />
+            {loadingUsers || loadingTxns ? (
+              <div className="space-y-3 p-5">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Skeleton key={i} className="h-10 w-full" />
+                ))}
+              </div>
+            ) : agentReportRows.length === 0 ? (
+              <EmptyState
+                icon={<Icon.Users width={20} height={20} />}
+                title="No agents found"
+                body="No agents matched your current search or filter criteria."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[12.5px]">
+                  <thead className="border-y border-line-soft bg-slate-50/70 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2.5">Agent</th>
+                      <th className="px-3 py-2.5">Status</th>
+                      {isAdminView && <th className="px-3 py-2.5">Partner</th>}
+                      <th className="px-3 py-2.5 text-right">Balance</th>
+                      <th className="px-3 py-2.5 text-right">Txns</th>
+                      <th className="px-3 py-2.5 text-right">Deposits</th>
+                      <th className="px-3 py-2.5 text-right">Withdrawals</th>
+                      <th className="px-3 py-2.5 text-right">Settlements</th>
+                      <th className="px-3 py-2.5 text-right">Agent Comm.</th>
+                      {isPartner && <th className="px-4 py-2.5 text-right">Partner Margin</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line-soft">
+                    {agentReportRows.map((r) => (
+                      <tr key={r.agent.id} className="transition-colors hover:bg-slate-50/80">
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <Avatar name={r.agent.name} size="xs" color="bg-emerald-600" />
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-slate-900">{r.agent.name}</p>
+                              <p className="truncate text-[11px] text-slate-500">{r.agent.email}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <Badge
+                            className={
+                              r.agent.is_active
+                                ? "bg-emerald-50 text-emerald-700 ring-emerald-600/15"
+                                : "bg-slate-100 text-slate-600 ring-slate-500/15"
+                            }
+                            dot={r.agent.is_active ? "bg-emerald-500" : "bg-slate-400"}
+                          >
+                            {r.agent.is_active ? "Active" : "Offline"}
+                          </Badge>
+                        </td>
+                        {isAdminView && (
+                          <td className="px-3 py-2.5 text-slate-600">
+                            {r.agent.partner_name || "—"}
+                          </td>
+                        )}
+                        <td className="tnum px-3 py-2.5 text-right font-medium text-slate-800">
+                          <Money amount={r.agent.balance} />
+                        </td>
+                        <td className="tnum px-3 py-2.5 text-right text-slate-600">{r.txnCount}</td>
+                        <td className="tnum px-3 py-2.5 text-right text-emerald-700">
+                          <Money amount={r.depositVolume} />
+                        </td>
+                        <td className="tnum px-3 py-2.5 text-right text-amber-700">
+                          <Money amount={r.withdrawVolume} />
+                        </td>
+                        <td className="tnum px-3 py-2.5 text-right text-slate-700">
+                          <Money amount={r.settlementVolume} />
+                          <span className="ml-1 text-[11px] text-slate-400">({r.settlementCount})</span>
+                        </td>
+                        <td className="tnum px-3 py-2.5 text-right font-semibold text-emerald-700">
+                          <Money amount={r.agentCommission} />
+                        </td>
+                        {isPartner && (
+                          <td className="tnum px-4 py-2.5 text-right font-semibold text-brand-700">
+                            <Money amount={r.partnerEstMargin} />
                           </td>
                         )}
                       </tr>
