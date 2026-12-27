@@ -7,6 +7,7 @@ import { useBrand } from "@/lib/useBrand";
 import { Icon, Logo } from "@/components/ui/Icons";
 import { Button } from "@/components/ui/primitives";
 import { CHANNELS, NAV } from "@/components/landing/content";
+import { TelegramChatButton } from "@/components/landing/TelegramChatButton";
 import {
   HowItWorks,
   IntegrateCta,
@@ -189,6 +190,8 @@ export default function WelcomePage() {
           </div>
         </div>
       </footer>
+
+      {hydrated && <TelegramChatButton />}
     </div>
   );
 }

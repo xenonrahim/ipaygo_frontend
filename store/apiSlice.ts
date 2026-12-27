@@ -60,6 +60,8 @@ export interface BrandSettings {
   website_url: string;
   address: string;
   footer_text: string;
+  telegram_enabled?: boolean;
+  telegram_link?: string;
 }
 
 export interface BlockedIP {

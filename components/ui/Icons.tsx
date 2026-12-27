@@ -22,6 +22,11 @@ function Base({ children, ...p }: P & { children: React.ReactNode }) {
 }
 
 export const Icon = {
+  Telegram: (p: P) => (
+    <Base {...p} fill="currentColor" stroke="none">
+      <path d="M21.4 3.3 2.9 10.5c-1.2.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.8.8s.6-.2.9-.5l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.7c.3-1.3-.5-1.9-1.3-1.9ZM8.6 13.1l9.4-5.9c.4-.3.8-.1.5.2l-7.7 7-.3 3.2-1.9-4.5Z" />
+    </Base>
+  ),
   Grid: (p: P) => (
     <Base {...p}>
       <rect x="3" y="3" width="7" height="7" rx="2" />

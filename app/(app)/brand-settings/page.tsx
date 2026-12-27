@@ -9,6 +9,7 @@ import {
   type BrandSettings,
 } from "@/store/apiSlice";
 import { formatBytes, optimizeFileToDataUrl } from "@/lib/image";
+import { telegramHref } from "@/lib/telegram";
 import { Icon, Logo } from "@/components/ui/Icons";
 import {
   Button,
@@ -19,6 +20,7 @@ import {
   PageHeader,
   Select,
   Skeleton,
+  Switch,
 } from "@/components/ui/primitives";
 
 const DEFAULT_BRAND: BrandSettings = {
@@ -32,6 +34,8 @@ const DEFAULT_BRAND: BrandSettings = {
   website_url: "https://newgateway.com",
   address: "Dhaka, Bangladesh",
   footer_text: "Powered by New Gateway",
+  telegram_enabled: true,
+  telegram_link: "",
 };
 
 export default function BrandSettingsPage() {
@@ -44,6 +48,9 @@ export default function BrandSettingsPage() {
 
   const [draft, setDraft] = useState<Partial<BrandSettings> | null>(null);
   const form: BrandSettings = { ...DEFAULT_BRAND, ...data?.brand, ...draft };
+
+  const telegramUrl = telegramHref(form.telegram_link);
+  const telegramInvalid = Boolean(form.telegram_link?.trim()) && !telegramUrl;
 
   const setField = <K extends keyof BrandSettings>(key: K, val: BrandSettings[K]) => {
     setDraft((prev) => ({ ...(prev ?? {}), [key]: val }));
@@ -70,6 +77,16 @@ export default function BrandSettingsPage() {
   };
 
   const handleSave = async () => {
+    if (telegramInvalid) {
+      dispatch(
+        pushToast({
+          tone: "danger",
+          title: "Invalid Telegram contact",
+          body: "Enter a @username, t.me link, or phone number with country code.",
+        })
+      );
+      return;
+    }
     try {
       await saveBrand(form).unwrap();
       dispatch(
@@ -249,6 +266,50 @@ export default function BrandSettingsPage() {
                 placeholder="Powered by New Gateway"
               />
             </Field>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="Telegram Chat" subtitle="Floating chat icon on the public home page" />
+          <div className="space-y-4 p-5">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-[13px] font-medium text-slate-700">Show chat icon</p>
+                <p className="text-[12px] text-slate-400">Hidden until a Telegram contact is added</p>
+              </div>
+              <Switch
+                label="Show Telegram chat icon"
+                checked={form.telegram_enabled !== false}
+                disabled={!canEdit}
+                onChange={() => setField("telegram_enabled", form.telegram_enabled === false)}
+              />
+            </div>
+            <Field
+              label="Telegram username or link"
+              error={
+                telegramInvalid
+                  ? "Enter a @username, t.me link, or phone number with country code."
+                  : undefined
+              }
+            >
+              <Input
+                value={form.telegram_link ?? ""}
+                disabled={!canEdit}
+                onChange={(e) => setField("telegram_link", e.target.value)}
+                placeholder="@yoursupport or https://t.me/yoursupport"
+              />
+            </Field>
+            {telegramUrl && (
+              <a
+                href={telegramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-brand-600 hover:text-brand-700"
+              >
+                <Icon.Telegram width={14} height={14} />
+                Test link: {telegramUrl}
+              </a>
+            )}
           </div>
         </Card>
       </div>
