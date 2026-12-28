@@ -16,6 +16,7 @@ import { useBrand } from "@/lib/useBrand";
 import { setCredentials } from "@/store/authSlice";
 import { notify, pushToast } from "@/store/uiSlice";
 import { Icon, Logo } from "@/components/ui/Icons";
+import { SecurityCaptcha } from "@/components/auth/SecurityCaptcha";
 import { Modal } from "@/components/ui/Modal";
 import { Button, Field, Input, Select } from "@/components/ui/primitives";
 import { cn, roleStyle } from "@/lib/cn";
@@ -144,6 +145,9 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
   const [kycBusiness, setKycBusiness] = useState("");
   const [kycPhoto, setKycPhoto] = useState("");
   const [kycDocument, setKycDocument] = useState("");
+  const [captchaId, setCaptchaId] = useState("");
+  const [captchaAnswer, setCaptchaAnswer] = useState("");
+  const [captchaRefreshKey, setCaptchaRefreshKey] = useState(0);
 
   const [error, setError] = useState<string | null>(null);
   const { brand, isLoading: brandLoading } = useBrand();
@@ -168,6 +172,10 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
     e.preventDefault();
     setError(null);
     const effectiveRole = portal === "merchant" ? "merchant" : regRole;
+    if (!captchaId || !captchaAnswer.trim()) {
+      setError("Please solve the security check before submitting.");
+      return;
+    }
     try {
       const res = await registerAccount({
         name: regName.trim(),
@@ -180,6 +188,8 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
         kyc_business: kycBusiness.trim(),
         kyc_photo: kycPhoto,
         kyc_document: kycDocument,
+        captcha_id: captchaId,
+        captcha_answer: captchaAnswer.trim(),
       }).unwrap();
       dispatch(setCredentials(res));
       dispatch(
@@ -205,6 +215,7 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
             ? "Cannot reach the gateway API. Is the backend running on port 8081?"
             : "Registration failed. Check your details and try again.")
       );
+      setCaptchaRefreshKey((k) => k + 1);
     }
   };
 
@@ -582,6 +593,13 @@ export function AuthPortal({ portal, initialMode = "login" }: AuthPortalProps) {
                     </div>
                   </div>
                 </div>
+
+                <SecurityCaptcha
+                  answer={captchaAnswer}
+                  onAnswerChange={setCaptchaAnswer}
+                  onCaptchaIdChange={setCaptchaId}
+                  refreshKey={captchaRefreshKey}
+                />
 
                 {error && (
                   <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5">

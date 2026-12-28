@@ -774,6 +774,13 @@ export const apiSlice = createApi({
         body,
       }),
     }),
+    getCaptcha: builder.query<
+      { captcha_id: string; image: string; expires_in: number },
+      void
+    >({
+      query: () => "/api/auth/captcha",
+      keepUnusedDataFor: 0,
+    }),
     register: builder.mutation<
       LoginResponse,
       {
@@ -787,6 +794,8 @@ export const apiSlice = createApi({
         kyc_business?: string;
         kyc_photo?: string;
         kyc_document?: string;
+        captcha_id: string;
+        captcha_answer: string;
       }
     >({
       query: (body) => ({
@@ -1898,6 +1907,7 @@ export const {
   useGetHealthQuery,
   useLoginMutation,
   useRegisterMutation,
+  useLazyGetCaptchaQuery,
   useGetPublicPartnersQuery,
   useGetClientIPInfoQuery,
   useGetCronJobsQuery,
