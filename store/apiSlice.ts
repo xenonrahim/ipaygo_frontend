@@ -1003,6 +1003,24 @@ export const apiSlice = createApi({
       query: (partnerId) => `/api/partners/${partnerId}/agents`,
       providesTags: ["Users"],
     }),
+    getMerchantAgents: builder.query<
+      { merchant_id: number; agent_ids: number[] },
+      number
+    >({
+      query: (merchantId) => `/api/merchants/${merchantId}/agents`,
+      providesTags: ["Users"],
+    }),
+    setMerchantAgents: builder.mutation<
+      { merchant_id: number; agent_ids: number[] },
+      { merchantId: number; agent_ids: number[] }
+    >({
+      query: ({ merchantId, agent_ids }) => ({
+        url: `/api/merchants/${merchantId}/agents`,
+        method: "PUT",
+        body: { agent_ids },
+      }),
+      invalidatesTags: ["Users"],
+    }),
     adjustBalance: builder.mutation<
       { user: User; transaction: BalanceTransaction },
       { id: number; direction: "add" | "withdraw"; amount: number; note?: string }
@@ -1904,6 +1922,8 @@ export const {
   useGetUserUpstreamQuery,
   useSyncUserUpstreamMutation,
   useGetPartnerAgentsQuery,
+  useGetMerchantAgentsQuery,
+  useSetMerchantAgentsMutation,
   useAdjustBalanceMutation,
   useSetCreditLimitMutation,
   useGetTransactionsQuery,

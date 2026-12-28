@@ -13,6 +13,7 @@ export interface User {
   partner_id?: number | null;
   partner_name?: string | null;
   agent_count: number;
+  assigned_agent_count?: number;
   balance: number;
   sandbox_balance?: number;
   held: number;

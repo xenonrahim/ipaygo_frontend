@@ -18,6 +18,7 @@ const EditAccountDrawer = dynamic(() => import("../directory/EditAccountDrawer")
 const CreateAccountDrawer = dynamic(() => import("../directory/CreateAccountDrawer").then((m) => m.CreateAccountDrawer), { ssr: false });
 const DeleteAccountModal = dynamic(() => import("../directory/DeleteAccountModal").then((m) => m.DeleteAccountModal), { ssr: false });
 const UserRatesModal = dynamic(() => import("@/components/ui/UserRatesModal").then((m) => m.UserRatesModal), { ssr: false });
+const AssignAgentsModal = dynamic(() => import("@/components/ui/AssignAgentsModal").then((m) => m.AssignAgentsModal), { ssr: false });
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 const SetPasswordModal = dynamic(() => import("@/components/ui/SetPasswordModal").then((m) => m.SetPasswordModal), { ssr: false });
 const UserActivityModal = dynamic(() => import("@/components/ui/UserActivityModal").then((m) => m.UserActivityModal), { ssr: false });
@@ -81,6 +82,7 @@ export default function MerchantsPage() {
   const [moneyDir, setMoneyDir] = useState<"add" | "withdraw">("add");
   const [editTarget, setEditTarget] = useState<User | null>(null);
   const [ratesTarget, setRatesTarget] = useState<User | null>(null);
+  const [assignTarget, setAssignTarget] = useState<User | null>(null);
   const [kycConfirm, setKycConfirm] = useState<{
     user: User;
     status: "verified" | "pending";
@@ -196,6 +198,7 @@ export default function MerchantsPage() {
       items.push({ label: "Withdraw", icon: <Icon.ArrowDown width={14} height={14} />, onClick: () => { setMoneyDir("withdraw"); setMoneyTarget(m); } });
     }
     if (canUpdateUsers) {
+      items.push({ label: "Assign agents / partners", icon: <Icon.Users width={14} height={14} />, onClick: () => setAssignTarget(m) });
       items.push({ label: "Edit profile", icon: <Icon.Edit width={14} height={14} />, onClick: () => setEditTarget(m) });
     }
     if (isAdmin) {
@@ -325,16 +328,16 @@ export default function MerchantsPage() {
           />
         ) : (
           <div className="h-scroll overflow-x-auto">
-            <table className="w-full min-w-[780px] border-collapse text-left">
+            <table className="w-full min-w-[860px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
                   <th className="px-4 py-2.5">Merchant</th>
-                  <th className="px-4 py-2.5 text-right">Balance</th>
-                  <th className="px-4 py-2.5 text-right">Total Deposit</th>
-                  <th className="px-4 py-2.5 text-right">Total Withdraw</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Joined</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right">Balance</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right">Total Deposit</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right">Total Withdraw</th>
+                  <th className="whitespace-nowrap px-4 py-2.5">Status</th>
+                  <th className="whitespace-nowrap px-4 py-2.5">Joined</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
@@ -366,37 +369,47 @@ export default function MerchantsPage() {
                               {badgeCount} {ACTIVITY_LABEL[badgeStatus]}
                             </button>
                           )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <div className="inline-flex items-center justify-end gap-2">
-                          <div>
-                            <span className={cn("tnum text-[13px] font-semibold", m.balance < 0 ? "text-rose-600" : m.balance > 0 ? "text-slate-900" : "text-slate-400")}><Money amount={m.balance} /></span>
-                            {m.credit_limit > 0 && <p className="text-[11px] text-slate-400">limit <Money amount={m.credit_limit} /></p>}
-                          </div>
-                          {canManageBalance && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => { setMoneyDir("add"); setMoneyTarget(m); }}
-                              className="h-7 px-2 text-[11.5px]"
+                          {(m.assigned_agent_count ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setAssignTarget(m)}
+                              className="shrink-0 cursor-pointer rounded-full bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 transition-opacity hover:opacity-80"
                             >
-                              + Add
-                            </Button>
+                              {m.assigned_agent_count} assigned
+                            </button>
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 text-right">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                        <div className="inline-flex items-center justify-end gap-2.5">
+                          <div className="text-right">
+                            <span className={cn("tnum whitespace-nowrap text-[13px] font-semibold", m.balance < 0 ? "text-rose-600" : m.balance > 0 ? "text-slate-900" : "text-slate-400")}><Money amount={m.balance} /></span>
+                            {m.credit_limit > 0 && <p className="whitespace-nowrap text-[10.5px] text-slate-400">limit <Money amount={m.credit_limit} /></p>}
+                          </div>
+                          {canManageBalance && (
+                            <button
+                              type="button"
+                              onClick={() => { setMoneyDir("add"); setMoneyTarget(m); }}
+                              title={`Add balance to ${m.name}`}
+                              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2.5 text-[11.5px] font-medium text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-100"
+                            >
+                              <Icon.Plus width={12} height={12} />
+                              <span>Add</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right">
                         <span className={cn("tnum text-[12.5px] font-medium", (m.total_deposit ?? 0) > 0 ? "text-emerald-700" : "text-slate-300")}>
                           {(m.total_deposit ?? 0) > 0 ? <Money amount={m.total_deposit ?? 0} /> : "—"}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-right">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right">
                         <span className={cn("tnum text-[12.5px] font-medium", (m.total_withdraw ?? 0) > 0 ? "text-amber-700" : "text-slate-300")}>
                           {(m.total_withdraw ?? 0) > 0 ? <Money amount={m.total_withdraw ?? 0} /> : "—"}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="whitespace-nowrap px-4 py-2.5">
                         <span className={cn("inline-flex items-center gap-1.5 text-[12.5px] font-medium", m.is_active ? "text-emerald-700" : "text-rose-600")}>
                           <span className={cn("h-1.5 w-1.5 rounded-full", m.is_active ? "bg-emerald-500" : "bg-rose-500")} />
                           {m.is_active ? "Active" : "Blocked"}
@@ -407,7 +420,7 @@ export default function MerchantsPage() {
                           </p>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 text-[12.5px] text-slate-500">{formatDate(m.created_at)}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-slate-500">{formatDate(m.created_at)}</td>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center justify-end">
                           <Menu items={rowMenu(m)} />
@@ -443,6 +456,7 @@ export default function MerchantsPage() {
         />
       )}
       <UserRatesModal target={ratesTarget} onClose={() => setRatesTarget(null)} canEdit={canManageBalance || canUpdateUsers} />
+      <AssignAgentsModal merchant={assignTarget} onClose={() => setAssignTarget(null)} />
       <ConfirmModal
         open={kycConfirm !== null}
         onClose={() => setKycConfirm(null)}
