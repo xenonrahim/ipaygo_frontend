@@ -974,17 +974,6 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Users"],
     }),
-    bulkDeleteUsers: builder.mutation<
-      { ok: boolean; deleted: number; skipped: number; ids: number[] },
-      number[]
-    >({
-      query: (ids) => ({
-        url: "/api/users/bulk-delete",
-        method: "POST",
-        body: { ids },
-      }),
-      invalidatesTags: ["Users"],
-    }),
     setUserPassword: builder.mutation<
       { ok: boolean; message: string },
       { id: number; password: string }
@@ -1929,7 +1918,6 @@ export const {
   useGetUserQuery,
   useUpdateUserMutation,
   useDeleteUserMutation,
-  useBulkDeleteUsersMutation,
   useSetUserPasswordMutation,
   useGetUserUpstreamQuery,
   useSyncUserUpstreamMutation,

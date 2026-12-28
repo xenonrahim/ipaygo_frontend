@@ -7,7 +7,6 @@ import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { notify, pushToast } from "@/store/uiSlice";
 import { startImpersonation } from "@/store/authSlice";
 import {
-  useBulkDeleteUsersMutation,
   useGetTransactionsQuery,
   useGetUsersQuery,
   useImpersonateMutation,
@@ -90,8 +89,6 @@ export default function MerchantsPage() {
   } | null>(null);
   const [activityTarget, setActivityTarget] = useState<{ user: User; status: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [passwordTarget, setPasswordTarget] = useState<User | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -100,7 +97,6 @@ export default function MerchantsPage() {
   const [impersonate] = useImpersonateMutation();
   const [updateStatus] = useUpdateUserStatusMutation();
   const [reviewKYC] = useReviewKYCMutation();
-  const [bulkDeleteUsers, { isLoading: isBulkDeleting }] = useBulkDeleteUsersMutation();
 
   const all = useMemo(() => data?.users ?? [], [data]);
   const txns = useMemo(() => txnData?.transactions ?? [], [txnData]);
@@ -141,56 +137,6 @@ export default function MerchantsPage() {
   }, [all, query, statusTab, balanceF, activityF, sortKey, stats]);
 
   const pg = usePagination(merchants, 8);
-
-  const selectablePageIds = useMemo(
-    () => pg.slice.filter((m) => m.id !== user?.id).map((m) => m.id),
-    [pg.slice, user?.id]
-  );
-  const selectableMatchingIds = useMemo(
-    () => merchants.filter((m) => m.id !== user?.id).map((m) => m.id),
-    [merchants, user?.id]
-  );
-  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const allPageSelected =
-    selectablePageIds.length > 0 && selectablePageIds.every((id) => selectedSet.has(id));
-
-  const toggleSelectOne = (id: number) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
-  const toggleSelectPage = () => {
-    if (allPageSelected) {
-      const pageSet = new Set(selectablePageIds);
-      setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
-    } else {
-      setSelectedIds((prev) => Array.from(new Set([...prev, ...selectablePageIds])));
-    }
-  };
-  const handleBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
-    try {
-      const res = await bulkDeleteUsers(selectedIds).unwrap();
-      dispatch(
-        pushToast({
-          tone: "success",
-          title: `${res.deleted} merchant${res.deleted === 1 ? "" : "s"} deleted`,
-          body: res.skipped > 0 ? `${res.skipped} skipped.` : "Selected accounts have been permanently removed.",
-        })
-      );
-      setSelectedIds([]);
-      setBulkDeleteOpen(false);
-    } catch (err: unknown) {
-      const e = err as { data?: { error?: string } };
-      dispatch(
-        pushToast({
-          tone: "danger",
-          title: "Bulk delete failed",
-          body: e?.data?.error ?? "Could not delete selected merchants.",
-        })
-      );
-    }
-  };
 
   const ms = roleStyle("merchant");
   const active = all.filter((m) => m.is_active).length;
@@ -365,38 +311,6 @@ export default function MerchantsPage() {
           </div>
         </div>
 
-        {canDeleteUsers && selectedIds.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200 bg-rose-50 px-4 py-2.5">
-            <div className="flex flex-wrap items-center gap-3 text-[12.5px] font-medium text-rose-800">
-              <span>{selectedIds.length} selected</span>
-              {selectableMatchingIds.length > selectedIds.length && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedIds(selectableMatchingIds)}
-                  className="cursor-pointer underline decoration-rose-400 underline-offset-2 hover:text-rose-950"
-                >
-                  Select all {selectableMatchingIds.length} matching
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSelectedIds([])}
-                className="cursor-pointer text-rose-600 hover:text-rose-900"
-              >
-                Clear
-              </button>
-            </div>
-            <Button
-              variant="danger"
-              size="sm"
-              icon={<Icon.X width={14} height={14} />}
-              onClick={() => setBulkDeleteOpen(true)}
-            >
-              Delete selected ({selectedIds.length})
-            </Button>
-          </div>
-        )}
-
         {isLoading ? (
           <div className="space-y-3 p-5">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
         ) : merchants.length === 0 ? (
@@ -417,17 +331,6 @@ export default function MerchantsPage() {
             <table className="w-full min-w-[860px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line-soft bg-sunken/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-                  {canDeleteUsers && (
-                    <th className="w-10 px-4 py-2.5">
-                      <input
-                        type="checkbox"
-                        checked={allPageSelected}
-                        onChange={toggleSelectPage}
-                        aria-label="Select all merchants on this page"
-                        className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-rose-600"
-                      />
-                    </th>
-                  )}
                   <th className="px-4 py-2.5">Merchant</th>
                   <th className="whitespace-nowrap px-4 py-2.5 text-right">Balance</th>
                   <th className="whitespace-nowrap px-4 py-2.5 text-right">Total Deposit</th>
@@ -442,19 +345,7 @@ export default function MerchantsPage() {
                   const badgeStatus = (activityF || "pending") as Exclude<ActivityFilter, "">;
                   const badgeCount = countOf(m.id, badgeStatus);
                   return (
-                    <tr key={m.id} className={cn("transition-colors hover:bg-slate-50/70", selectedSet.has(m.id) && "bg-rose-50/50")}>
-                      {canDeleteUsers && (
-                        <td className="w-10 px-4 py-2.5">
-                          <input
-                            type="checkbox"
-                            disabled={m.id === user?.id}
-                            checked={selectedSet.has(m.id)}
-                            onChange={() => toggleSelectOne(m.id)}
-                            aria-label={`Select ${m.name}`}
-                            className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
-                          />
-                        </td>
-                      )}
+                    <tr key={m.id} className="transition-colors hover:bg-slate-50/70">
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-3">
                           <button onClick={() => router.push(profilePath(m))} className="flex cursor-pointer items-center gap-3 text-left">
@@ -594,23 +485,7 @@ export default function MerchantsPage() {
         onClose={() => setActivityTarget(null)}
       />
       {canDeleteUsers && (
-        <DeleteAccountModal
-          target={deleteTarget}
-          onClose={() => setDeleteTarget(null)}
-          onDeleted={(victim) => setSelectedIds((prev) => prev.filter((id) => id !== victim.id))}
-        />
-      )}
-      {canDeleteUsers && (
-        <ConfirmModal
-          open={bulkDeleteOpen}
-          onClose={() => setBulkDeleteOpen(false)}
-          title={`Delete ${selectedIds.length} merchant${selectedIds.length === 1 ? "" : "s"} permanently`}
-          description={`Permanently delete ${selectedIds.length} selected merchant account${selectedIds.length === 1 ? "" : "s"}? This removes their accounts, MFS channels, transactions, notifications, and API keys and cannot be undone.`}
-          confirmLabel={`Delete ${selectedIds.length} permanently`}
-          tone="danger"
-          loading={isBulkDeleting}
-          onConfirm={handleBulkDelete}
-        />
+        <DeleteAccountModal target={deleteTarget} onClose={() => setDeleteTarget(null)} />
       )}
       {isAdmin && (
         <SetPasswordModal user={passwordTarget} onClose={() => setPasswordTarget(null)} />
