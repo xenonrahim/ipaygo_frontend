@@ -55,19 +55,25 @@ export const NAV: NavItem[] = [
     section: "Workspace",
   },
   {
-    href: "/agents",
-    label: "Agents",
-    icon: "User",
-    permissions: ["users:read", "agents:read"],
-    section: "Workspace",
-  },
-  {
-    href: "/network",
-    label: "Partner Network",
+    id: "agents-partners",
+    label: "Agents & Partners",
     icon: "Hierarchy",
-    permissions: ["users:read"],
-    roles: ["admin"],
     section: "Workspace",
+    children: [
+      {
+        href: "/agents",
+        label: "Agents",
+        icon: "User",
+        permissions: ["users:read", "agents:read"],
+      },
+      {
+        href: "/network",
+        label: "Partner Network",
+        icon: "Hierarchy",
+        permissions: ["users:read"],
+        roles: ["admin"],
+      },
+    ],
   },
   {
     href: "/mfs",
