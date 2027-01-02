@@ -101,6 +101,7 @@ export default function TransactionsPage() {
   const dispatch = useAppDispatch();
   const { user, has } = usePermissions();
   const isAdmin = user?.role === "admin";
+  const isAgent = user?.role === "agent";
   const canRead = has("transactions:read");
   const canReview = has("transactions:approve");
   const canCreate = has("transactions:create") && !isAdmin;
@@ -280,7 +281,7 @@ export default function TransactionsPage() {
   const reviewUserTarget = approveTarget ?? rejectTarget;
   const { data: reviewUserData, isFetching: loadingReviewUser } = useGetUserQuery(
     reviewUserTarget?.user_id ?? 0,
-    { skip: !reviewUserTarget }
+    { skip: !reviewUserTarget || !canReview }
   );
   const reviewUser = reviewUserData?.user;
   const [editDraftTarget, setEditDraftTarget] = useState<BalanceTransaction | null>(null);
@@ -417,18 +418,23 @@ export default function TransactionsPage() {
     setBusyId(t.id);
     try {
       const res = await fn();
+      const isOtherAccount = isAgent && t.user_id !== user?.id;
       dispatch(
         pushToast({
           tone,
           title: `${verb} · ${t.reference}`,
-          body: `${t.user_name} · balance now ৳${res.user.balance.toLocaleString()}`,
+          body: isOtherAccount
+            ? `Your balance now ৳${res.user.balance.toLocaleString()}`
+            : `${t.user_name} · balance now ৳${res.user.balance.toLocaleString()}`,
         })
       );
       dispatch(
         notify({
           tone,
           title: `${verb} ${t.reference}`,
-          body: `${t.user_name} · ৳${t.amount.toLocaleString()}`,
+          body: isOtherAccount
+            ? `৳${t.amount.toLocaleString()}`
+            : `${t.user_name} · ৳${t.amount.toLocaleString()}`,
         })
       );
     } catch (err: unknown) {
@@ -665,17 +671,19 @@ export default function TransactionsPage() {
                 </Select>
               </div>
 
-              <div className="space-y-1">
-                <label className="block text-[11px] font-medium text-slate-500">Account</label>
-                <Select value={accountF} onChange={(e) => setAccountF(e.target.value)} aria-label="Account">
-                  <option value="">All accounts</option>
-                  {accountOptions.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({roleStyle(a.role).label})
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              {!isAgent && (
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-500">Account</label>
+                  <Select value={accountF} onChange={(e) => setAccountF(e.target.value)} aria-label="Account">
+                    <option value="">All accounts</option>
+                    {accountOptions.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({roleStyle(a.role).label})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
 
               <div className="space-y-1">
                 <label className="block text-[11px] font-medium text-slate-500">From date</label>
@@ -804,7 +812,7 @@ export default function TransactionsPage() {
                     );
                   })()}
                   <th className={cn("py-2.5 pr-2.5", canReview ? "pl-2" : "pl-4")}>Reference</th>
-                  <th className="px-2.5 py-2.5">Account</th>
+                  {!isAgent && <th className="px-2.5 py-2.5">Account</th>}
                   <th className="px-2.5 py-2.5">Type</th>
                   <th className="px-2.5 py-2.5 text-right">Amount</th>
                   <th className="px-2.5 py-2.5 text-right">Balance</th>
@@ -897,18 +905,20 @@ export default function TransactionsPage() {
                           </div>
                         )}
                       </td>
-                      <td className="px-2.5 py-2.5 align-top">
-                        <div className="flex items-center gap-2">
-                          <Avatar name={t.user_name} size="sm" color={s.avatar} />
-                          <div className="min-w-0 max-w-[140px]">
-                            <p className="truncate text-[13px] font-medium text-slate-900">{t.user_name}</p>
-                            <p className="truncate text-[11px] text-slate-500">
-                              {s.label}
-                              {t.counterparty_name ? ` · ${t.counterparty_name}` : ""}
-                            </p>
+                      {!isAgent && (
+                        <td className="px-2.5 py-2.5 align-top">
+                          <div className="flex items-center gap-2">
+                            <Avatar name={t.user_name} size="sm" color={s.avatar} />
+                            <div className="min-w-0 max-w-[140px]">
+                              <p className="truncate text-[13px] font-medium text-slate-900">{t.user_name}</p>
+                              <p className="truncate text-[11px] text-slate-500">
+                                {s.label}
+                                {t.counterparty_name ? ` · ${t.counterparty_name}` : ""}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                      </td>
+                        </td>
+                      )}
                       <td className="px-2.5 py-2.5 align-top">
                         <div className="flex items-center gap-1.5 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-slate-800">
@@ -975,12 +985,18 @@ export default function TransactionsPage() {
                         })()}
                       </td>
                       <td className="whitespace-nowrap px-2.5 py-2.5 text-right align-top">
-                        <span className={cn("tnum text-[13px] font-semibold", t.balance_after < 0 ? "text-rose-600" : "text-slate-900")}>
-                          <Money amount={t.balance_after} />
-                        </span>
-                        <p className="tnum mt-0.5 text-[10.5px] text-slate-400">
-                          from <Money amount={t.balance_before ?? 0} />
-                        </p>
+                        {isAgent && t.user_id !== user?.id ? (
+                          <span className="text-[12px] text-slate-400">—</span>
+                        ) : (
+                          <>
+                            <span className={cn("tnum text-[13px] font-semibold", t.balance_after < 0 ? "text-rose-600" : "text-slate-900")}>
+                              <Money amount={t.balance_after} />
+                            </span>
+                            <p className="tnum mt-0.5 text-[10.5px] text-slate-400">
+                              from <Money amount={t.balance_before ?? 0} />
+                            </p>
+                          </>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-2.5 py-2.5 align-top">
                         <p className="text-[12px] font-medium text-slate-700">{formatDate(t.created_at)}</p>
@@ -1047,7 +1063,14 @@ export default function TransactionsPage() {
                               }
                             );
                           }
-                          if (canReview && (t.status === "pending" || t.status === "processing")) {
+                          const canReviewRow =
+                            (canReview ||
+                              (isAgent &&
+                                t.counterparty_id === user?.id &&
+                                (t.kind === "deposit" || t.kind === "withdrawal") &&
+                                !t.mirror_of)) &&
+                            (t.status === "pending" || t.status === "processing");
+                          if (canReviewRow) {
                             items.push(
                               {
                                 label: "Approve",
@@ -1233,42 +1256,44 @@ export default function TransactionsPage() {
             className="space-y-4"
           >
             {/* Account Live Balance Check */}
-            <div className="rounded-xl border border-line bg-sunken/40 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11.5px] font-semibold uppercase tracking-wide text-slate-500">
-                  Account Balance Check
-                </p>
-                {reviewUser && (
-                  <span className="text-[11.5px] font-medium text-slate-600">
-                    {reviewUser.name} · <span className="capitalize">{reviewUser.role}</span>
-                  </span>
-                )}
-              </div>
-              {loadingReviewUser && !reviewUser ? (
-                <p className="text-[12px] text-slate-400">Checking live balance…</p>
-              ) : reviewUser ? (
-                <div className="grid grid-cols-3 gap-2 text-[12px]">
-                  <div className="rounded-lg bg-white p-2.5 border border-line-soft">
-                    <p className="text-[11px] text-slate-400">Current Balance</p>
-                    <p className="tnum font-semibold text-slate-900">
-                      <Money amount={reviewUser.balance} />
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-white p-2.5 border border-line-soft">
-                    <p className="text-[11px] text-slate-400">Credit Limit</p>
-                    <p className="tnum font-semibold text-slate-700">
-                      <Money amount={reviewUser.credit_limit} />
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-white p-2.5 border border-line-soft">
-                    <p className="text-[11px] text-slate-400">Available Balance</p>
-                    <p className="tnum font-semibold text-emerald-700">
-                      <Money amount={reviewUser.balance + reviewUser.credit_limit} />
-                    </p>
-                  </div>
+            {canReview && (
+              <div className="rounded-xl border border-line bg-sunken/40 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11.5px] font-semibold uppercase tracking-wide text-slate-500">
+                    Account Balance Check
+                  </p>
+                  {reviewUser && (
+                    <span className="text-[11.5px] font-medium text-slate-600">
+                      {reviewUser.name} · <span className="capitalize">{reviewUser.role}</span>
+                    </span>
+                  )}
                 </div>
-              ) : null}
-            </div>
+                {loadingReviewUser && !reviewUser ? (
+                  <p className="text-[12px] text-slate-400">Checking live balance…</p>
+                ) : reviewUser ? (
+                  <div className="grid grid-cols-3 gap-2 text-[12px]">
+                    <div className="rounded-lg bg-white p-2.5 border border-line-soft">
+                      <p className="text-[11px] text-slate-400">Current Balance</p>
+                      <p className="tnum font-semibold text-slate-900">
+                        <Money amount={reviewUser.balance} />
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-white p-2.5 border border-line-soft">
+                      <p className="text-[11px] text-slate-400">Credit Limit</p>
+                      <p className="tnum font-semibold text-slate-700">
+                        <Money amount={reviewUser.credit_limit} />
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-white p-2.5 border border-line-soft">
+                      <p className="text-[11px] text-slate-400">Available Balance</p>
+                      <p className="tnum font-semibold text-emerald-700">
+                        <Money amount={reviewUser.balance + reviewUser.credit_limit} />
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
 
             {/* Transaction & Net Impact */}
             <div className="rounded-xl border border-line bg-white p-3.5 space-y-2 text-[12.5px]">
@@ -1384,7 +1409,7 @@ export default function TransactionsPage() {
         subtitle={
           rejectTarget
             ? rejectTarget.kind === "withdrawal"
-              ? `Rejecting this withdrawal will release ৳${rejectTarget.amount.toLocaleString()} back to ${rejectTarget.user_name}'s available balance.`
+              ? `Rejecting this withdrawal will release ৳${rejectTarget.amount.toLocaleString()} back to ${isAgent ? "the merchant" : rejectTarget.user_name}'s available balance.`
               : `Rejecting this deposit will mark it failed with no balance change.`
             : ""
         }
