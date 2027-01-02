@@ -159,6 +159,10 @@ export interface MFSAccount {
   owner_role?: UserRole;
   owner_balance?: number;
   owner_partner_name?: string | null;
+  agg_online?: boolean;
+  agg_balance?: number;
+  agg_checked_at?: string;
+  agg_error?: string;
 }
 
 export interface RateLimitConfig {

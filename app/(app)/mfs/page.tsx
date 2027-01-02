@@ -265,16 +265,9 @@ export default function MfsPage() {
     }
   };
 
-  useEffect(() => {
-    if (!user) return;
-    for (const acc of pg.slice) {
-      if (acc.status === "pending" || acc.status === "rejected") continue;
-      if (attemptedStatusIdsRef.current.has(acc.id)) continue;
-      attemptedStatusIdsRef.current.add(acc.id);
-      void fetchAggregatorStatus(acc, false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, pg.slice]);
+  // Aggregator online/offline state is now driven by the backend mfs_balance_sync
+  // cron job (returned on acc.agg_online / acc.agg_balance) instead of firing
+  // /api/mfs/:id/status on page load.
 
   if (!user) return null;
 
@@ -371,11 +364,15 @@ export default function MfsPage() {
   };
 
   const handleCheckStatus = async (acc: MFSAccount) => {
-    await fetchAggregatorStatus(acc, true);
+    await handleCheckBalance(acc);
   };
 
   const handleCheckBalance = async (acc: MFSAccount) => {
     setCheckingBalanceId(acc.id);
+    setLiveStatuses((prev) => ({
+      ...prev,
+      [acc.id]: { ...prev[acc.id], loading: true, error: undefined },
+    }));
     try {
       const res = await checkMFSBalance(acc.id).unwrap();
       setLiveBalances((prev) => ({
@@ -384,6 +381,15 @@ export default function MfsPage() {
           balance: res.balance,
           ready: res.ready,
           time: res.time,
+        },
+      }));
+      setLiveStatuses((prev) => ({
+        ...prev,
+        [acc.id]: {
+          loading: false,
+          active: true,
+          ready: res.ready,
+          service: "balance",
         },
       }));
       dispatch(
@@ -395,11 +401,27 @@ export default function MfsPage() {
       );
     } catch (err: unknown) {
       const e = err as { data?: { error?: string } };
+      const msg = e?.data?.error ?? `Could not fetch balance for ${acc.number}.`;
+      setLiveBalances((prev) => {
+        const next = { ...prev };
+        delete next[acc.id];
+        return next;
+      });
+      setLiveStatuses((prev) => ({
+        ...prev,
+        [acc.id]: {
+          loading: false,
+          active: false,
+          ready: false,
+          service: "balance",
+          error: msg,
+        },
+      }));
       dispatch(
         pushToast({
           tone: "danger",
           title: "Balance check failed",
-          body: e?.data?.error ?? `Could not fetch balance for ${acc.number}.`,
+          body: msg,
         })
       );
     } finally {
@@ -620,7 +642,15 @@ export default function MfsPage() {
                   const logoUrl = providerLogos[acc.provider];
                   const rs = roleStyle(acc.owner_role ?? "agent");
                   const busy = busyId === acc.id;
-                  const live = liveBalances[acc.id];
+                  const live =
+                    liveBalances[acc.id] ??
+                    (acc.agg_online && acc.agg_balance !== undefined
+                      ? {
+                          balance: acc.agg_balance,
+                          ready: true,
+                          time: acc.agg_checked_at ?? "",
+                        }
+                      : undefined);
                   const isChecking = checkingBalanceId === acc.id;
                   const lim = {
                     minAmount: String(acc.min_amount ?? 10),
@@ -742,40 +772,57 @@ export default function MfsPage() {
                               </Badge>
                               {(() => {
                                 const st = liveStatuses[acc.id];
-                                const checking = checkingStatusId === acc.id || st?.loading;
+                                const checking = checkingStatusId === acc.id || st?.loading || checkingBalanceId === acc.id;
+                                const hasCronStatus = acc.agg_online !== undefined;
                                 const badgeProps = checking
                                   ? {
                                       cls: "bg-slate-100 text-slate-600 ring-slate-500/15",
                                       dot: "bg-slate-400 animate-pulse",
                                       label: "Aggregator: Checking…",
-                                      title: "Checking live status from upstream aggregator",
+                                      title: "Checking live balance from upstream aggregator",
                                     }
-                                  : !st
-                                  ? {
+                                  : st
+                                  ? st.error
+                                    ? {
+                                        cls: "bg-rose-50 text-rose-700 ring-rose-600/20",
+                                        dot: "bg-rose-500",
+                                        label: "Aggregator: Offline",
+                                        title: st.error,
+                                      }
+                                    : !st.active
+                                    ? {
+                                        cls: "bg-rose-50 text-rose-700 ring-rose-600/20",
+                                        dot: "bg-rose-500",
+                                        label: "Aggregator: Offline",
+                                        title: "Balance check failed on aggregator",
+                                      }
+                                    : {
+                                        cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/15",
+                                        dot: "bg-emerald-500",
+                                        label: "Aggregator: Active",
+                                        title: "Live balance verified on aggregator",
+                                      }
+                                  : hasCronStatus
+                                  ? acc.agg_online
+                                    ? {
+                                        cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/15",
+                                        dot: "bg-emerald-500",
+                                        label: "Aggregator: Active",
+                                        title: acc.agg_checked_at
+                                          ? `Verified by balance cron · ${new Date(acc.agg_checked_at).toLocaleTimeString()}`
+                                          : "Verified by balance cron",
+                                      }
+                                    : {
+                                        cls: "bg-rose-50 text-rose-700 ring-rose-600/20",
+                                        dot: "bg-rose-500",
+                                        label: "Aggregator: Offline",
+                                        title: acc.agg_error || "Last cron balance check failed",
+                                      }
+                                  : {
                                       cls: "bg-slate-100 text-slate-500 ring-slate-500/15",
                                       dot: "bg-slate-400",
                                       label: "Aggregator: Unchecked",
-                                      title: "Click refresh to check aggregator status",
-                                    }
-                                  : st.error
-                                  ? {
-                                      cls: "bg-rose-50 text-rose-700 ring-rose-600/20",
-                                      dot: "bg-rose-500",
-                                      label: "Aggregator: Offline",
-                                      title: st.error,
-                                    }
-                                  : !st.active
-                                  ? {
-                                      cls: "bg-rose-50 text-rose-700 ring-rose-600/20",
-                                      dot: "bg-rose-500",
-                                      label: "Aggregator: Inactive",
-                                      title: st.service ? `Service: ${st.service}` : "Inactive on aggregator",
-                                    }
-                                  : {
-                                      cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/15",
-                                      dot: "bg-emerald-500",
-                                      label: "Aggregator: Active",
-                                      title: `Service: ${st.service || "up"} · Active`,
+                                      title: "Waiting for cron balance check or click refresh",
                                     };
                                 return (
                                   <div className="flex items-center gap-1" title={badgeProps.title}>
